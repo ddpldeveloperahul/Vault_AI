@@ -674,9 +674,25 @@ class JobGenerateContentView(APIView):
         platform = request.data.get("platform") or request.query_params.get("platform", "all")
         platform = str(platform).lower().strip()
         tone = request.data.get("tone") or request.query_params.get("tone", "professional")
+        seed = request.data.get("seed") or request.query_params.get("seed")
+        avoid_layout = request.data.get("avoid_layout") or request.query_params.get("avoid_layout")
+        custom_prompt = request.data.get("custom_prompt") or request.query_params.get("custom_prompt")
+        poster_only = str(request.data.get("poster_only") or request.query_params.get("poster_only") or "").lower() in ("1", "true", "yes")
+        current_image_url = request.data.get("current_image_url") or request.query_params.get("current_image_url")
 
         from myapp.utils import generate_social_content, format_social_post_text
-        raw_content = generate_social_content(job, platform=platform, tone=tone)
+        raw_content = generate_social_content(
+            job,
+            platform=platform,
+            tone=tone,
+            seed=seed,
+            avoid_layout=avoid_layout,
+            custom_prompt=custom_prompt,
+            poster_only=poster_only,
+            current_image_url=current_image_url,
+        )
+        if poster_only and raw_content.get("image_error"):
+            return Response({"error": raw_content["image_error"]}, status=status.HTTP_502_BAD_GATEWAY)
 
         li_post = format_social_post_text(raw_content.get("linkedin"))
         ig_caption = format_social_post_text(raw_content.get("instagram"))
@@ -688,6 +704,7 @@ class JobGenerateContentView(APIView):
                 "linkedin": li_post,
                 "hashtags": raw_content.get("hashtags", []),
                 "summary": raw_content.get("summary", ""),
+                "template": raw_content.get("template", {}),
                 "engine": raw_content.get("engine"),
             }
         elif platform == "instagram":
@@ -697,6 +714,7 @@ class JobGenerateContentView(APIView):
                 "instagram": ig_caption,
                 "hashtags": raw_content.get("hashtags", []),
                 "summary": raw_content.get("summary", ""),
+                "template": raw_content.get("template", {}),
                 "engine": raw_content.get("engine"),
             }
         else:
@@ -707,6 +725,7 @@ class JobGenerateContentView(APIView):
                 "caption": ig_caption,
                 "hashtags": raw_content.get("hashtags", []),
                 "summary": raw_content.get("summary", ""),
+                "template": raw_content.get("template", {}),
                 "engine": raw_content.get("engine"),
             }
 

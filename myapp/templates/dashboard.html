@@ -5,6 +5,7 @@
 <link rel="stylesheet"
   href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script>
   (function () {
     try {
@@ -3294,10 +3295,10 @@
         </button>
         <a class="btn sm" href="{% url 'rules' %}" data-v="rules">Vault rules</a>`
       ) +
-      `<div class="grid g-3">${vList.map(v => {
-        const vName = v.name;
-        const jobs = list.items.filter(j => j.vaults ? j.vaults.includes(vName) : (j.vault && j.vault.includes(vName)));
-        return `<div class="panel">
+        `<div class="grid g-3">${vList.map(v => {
+          const vName = v.name;
+          const jobs = list.items.filter(j => j.vaults ? j.vaults.includes(vName) : (j.vault && j.vault.includes(vName)));
+          return `<div class="panel">
           <div class="panel-h">
             <div>
               <div class="row" style="align-items:center;gap:8px;">
@@ -3317,7 +3318,7 @@
             </button>`).join('') + (jobs.length > 5 ? `<a class="btn sm ghost" href="{% url 'job' %}" data-v="jobs" data-vault="${esc(vName)}">See all ${jobs.length}</a>` : '') : '<span class="muted">No jobs in this vault yet.</span>'}
           </div>
         </div>`;
-      }).join('')}</div>`;
+        }).join('')}</div>`;
     };
 
     V.review = async () => {
@@ -3534,37 +3535,128 @@
     async function openSocialModal(jobId) {
       const modal = document.createElement('div');
       modal.className = 'lightbox';
-      modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
+      modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
       modal.innerHTML = `
-    <div class="panel" style="max-width:700px;width:100%;max-height:90vh;display:flex;flex-direction:column;background:var(--bg-panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 24px 50px rgba(0,0,0,0.6);overflow:hidden;" onclick="event.stopPropagation()">
-      <div class="panel-h" style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
-        <div>
-          <h2 style="font-size:1.2rem;margin:0;display:flex;align-items:center;gap:8px">✨ AI Social Post Generator</h2>
-          <span class="muted small">Auto-generated from screenshot & job data for LinkedIn & Instagram</span>
+    <style>
+      .jv-social-grid{display:grid;grid-template-columns:minmax(310px,395px) minmax(0,1fr);gap:20px;align-items:start;}
+      @media (max-width:840px){.jv-social-grid{grid-template-columns:1fr;}}
+      .jv-poster-card{
+        position:relative;background:#ffffff;color:#1e293b;border-radius:10px;overflow:hidden;
+        border:1px solid #cbd5e1;box-shadow:0 10px 28px rgba(15,23,42,0.14);
+        cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;
+        min-height:470px;font-family:"Instrument Sans",system-ui,sans-serif;
+        background-image:radial-gradient(#e2e8f0 1px, transparent 1px);
+        background-size:16px 16px;
+        transition:transform .16s ease, box-shadow .16s ease;
+      }
+      .jv-poster-card:hover{transform:translateY(-2px);box-shadow:0 14px 34px rgba(15,23,42,0.2);}
+      .jv-poster-title{font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:700;color:#165b33;font-size:1.38rem;line-height:1.15;margin:4px 0 6px;}
+      .jv-poster-sec-h{font-size:0.64rem;font-weight:800;letter-spacing:0.04em;color:#0f172a;text-transform:uppercase;margin:8px 0 3px;}
+      .jv-poster-p{font-size:0.64rem;line-height:1.38;color:#334155;margin:0;}
+      .jv-poster-ul{margin:2px 0 4px;padding-left:13px;font-size:0.61rem;line-height:1.36;color:#334155;}
+      .jv-poster-ul li{margin-bottom:2px;}
+      .jv-logo-slot{
+        border:1.5px dashed #64748b;border-radius:6px;padding:5px 10px;background:rgba(255,255,255,0.92);
+        display:inline-flex;align-items:center;gap:5px;font-size:0.72rem;font-weight:600;color:#334155;
+        cursor:pointer;max-width:110px;max-height:46px;
+      }
+      .jv-logo-slot:hover{border-color:#165b33;color:#165b33;}
+      .jv-apply-badge{
+        width:58px;height:58px;border-radius:50%;background:#1e6b40;color:#fff;
+        display:flex;align-items:center;justify-content:center;text-align:center;
+        font-size:0.64rem;font-weight:800;line-height:1.15;box-shadow:0 4px 12px rgba(22,91,51,0.3);
+        margin-top:8px;align-self:flex-end;
+      }
+      .jv-tab-pill{
+        display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:8px;
+        border:1px solid var(--border);background:var(--bg-panel);color:var(--ink);
+        font-size:0.84rem;font-weight:600;cursor:pointer;
+      }
+      .jv-tab-pill.on{border-color:#3b82f6;background:#eff6ff;color:#1d4ed8;}
+      :root[data-theme="dark"] .jv-tab-pill.on{background:#172554;color:#93c5fd;border-color:#3b82f6;}
+      .jv-badge-mini{font-size:0.68rem;padding:2px 6px;border-radius:5px;font-weight:600;}
+    </style>
+    <div class="panel" style="max-width:1000px;width:100%;max-height:92vh;display:flex;flex-direction:column;background:var(--bg-panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 24px 50px rgba(0,0,0,0.6);overflow:hidden;" onclick="event.stopPropagation()">
+      <div class="panel-h" style="padding:14px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div style="width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,#eab308,#ca8a04);display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.1rem;flex-shrink:0;">✨</div>
+          <div>
+            <h2 style="font-size:1.12rem;margin:0;">AI Social Post Generator</h2>
+            <span class="muted small">Auto-generated from screenshot &amp; job data for LinkedIn &amp; Instagram</span>
+          </div>
         </div>
         <button class="btn sm ghost" id="closeSocialModal" style="font-size:1.1rem;padding:4px 8px;">✕</button>
       </div>
-      <div style="padding:12px 20px;background:var(--bg-sub);border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-        <div class="seg" id="socialPlatformSeg">
-          <button class="on" data-tab="linkedin">LinkedIn Post</button>
-          <button data-tab="instagram">Instagram Caption</button>
+      <div style="padding:10px 20px;background:var(--bg-sub);border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;" id="socialPlatformSeg">
+          <button class="jv-tab-pill on" data-tab="linkedin"><span>in</span> LinkedIn Post <span class="jv-badge-mini" style="background:#dbeafe;color:#1d4ed8;">Professional</span></button>
+          <button class="jv-tab-pill" data-tab="instagram"><span>📷</span> Instagram Caption <span class="jv-badge-mini" style="background:#fce7f3;color:#be185d;">Engaging</span></button>
         </div>
-        <button class="btn sm ghost" id="regenSocialBtn" style="margin-left:auto;">🔄 Regenerate</button>
+        <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="file" id="socialLogoInput" accept="image/*" hidden>
+          <button class="btn sm" id="uploadLogoBtn" style="background:#fffbeb;border-color:#f59e0b;color:#92400e;font-weight:600;">📤 Upload Logo</button>
+          <button class="btn sm ghost" id="clearLogoBtn" hidden title="Remove uploaded logo">✕ Clear Logo</button>
+          <button class="btn sm ghost" id="regenSocialBtn">🔄 Regenerate</button>
+        </div>
       </div>
-      <div style="padding:20px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:12px" id="socialContentBody">
-        <div style="text-align:center;padding:50px 0;"><div class="skeleton" style="height:140px;margin-bottom:12px"></div><div class="muted small">Crafting engaging social media copy...</div></div>
+      <div style="padding:18px 20px;overflow-y:auto;flex:1;" id="socialContentBody">
+        <div style="text-align:center;padding:50px 0;"><div class="skeleton" style="height:140px;margin-bottom:12px"></div><div class="muted small">Crafting engaging social media copy &amp; template...</div></div>
       </div>
-      <div class="panel-h" style="padding:14px 20px;border-top:1px solid var(--border);background:var(--bg-sub);display:flex;justify-content:flex-end;align-items:center;">
-        <button class="btn primary" id="copySocialBtn">📋 Copy for LinkedIn</button>
+      <div class="panel-h" style="padding:12px 20px;border-top:1px solid var(--border);background:var(--bg-sub);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <button class="btn sm" id="closeSocialFooterBtn">Close</button>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <button class="btn" id="downloadTemplateBtn" disabled>⬇ Download Template</button>
+          <button class="btn primary" id="copySocialBtn" style="background:#2563eb;border-color:#2563eb;color:#fff;">📋 Copy for LinkedIn</button>
+        </div>
       </div>
     </div>
   `;
       document.body.appendChild(modal);
-      modal.querySelector('#closeSocialModal').onclick = () => modal.remove();
-      modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+      const closeAll = () => modal.remove();
+      modal.querySelector('#closeSocialModal').onclick = closeAll;
+      modal.querySelector('#closeSocialFooterBtn').onclick = closeAll;
+      modal.onclick = (e) => { if (e.target === modal) closeAll(); };
 
       let activeTab = 'linkedin';
       let data = null;
+      let jobMeta = { title: '', company: '' };
+      let lastLayout = '';
+      let lastHuman = '';
+      let customPromptText = '';
+      let logoDataUrl = '';
+      try { logoDataUrl = localStorage.getItem('jv_social_logo') || ''; } catch (e) { }
+
+      const logoInput = modal.querySelector('#socialLogoInput');
+      const uploadLogoBtn = modal.querySelector('#uploadLogoBtn');
+      const clearLogoBtn = modal.querySelector('#clearLogoBtn');
+
+      function syncLogoButtons() {
+        uploadLogoBtn.textContent = logoDataUrl ? '🖼️ Change Logo' : '📤 Upload Logo';
+        clearLogoBtn.hidden = !logoDataUrl;
+      }
+      syncLogoButtons();
+
+      uploadLogoBtn.onclick = () => logoInput.click();
+      clearLogoBtn.onclick = () => {
+        logoDataUrl = '';
+        try { localStorage.removeItem('jv_social_logo'); } catch (e) { }
+        syncLogoButtons();
+        renderTab();
+      };
+      logoInput.onchange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          logoDataUrl = String(reader.result || '');
+          try { localStorage.setItem('jv_social_logo', logoDataUrl); } catch (err) { }
+          syncLogoButtons();
+          renderTab();
+          toast('Logo added to template preview!');
+        };
+        reader.readAsDataURL(file);
+        logoInput.value = '';
+      };
 
       function formatPostText(val) {
         if (!val) return '';
@@ -3599,15 +3691,248 @@
         return String(val).trim();
       }
 
+      function getTemplateModel() {
+        const t = (data && data.template) || {};
+        return {
+          design_name: t.design_name || 'AI Custom Design',
+          human_style: t.human_style || 'team_collab',
+          use_bg_image: Boolean(t.use_bg_image),
+          bg_style: t.bg_style || 'abstract_waves',
+          image_url: t.image_url || '',
+          template_html: t.template_html || '',
+          headline: t.headline || jobMeta.title || 'Hiring Now',
+          company: t.company || jobMeta.company || 'Company'
+        };
+      }
+
+      function sanitizePosterHtml(rawHtml) {
+        return String(rawHtml || '')
+          .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+          .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
+          .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+          .replace(/javascript:/gi, '');
+      }
+
+      function getHumanPhotoHtml(style) {
+        const map = {
+          indian_exec: '/media/poster_humans/indian_exec.jpg',
+          team_collab: '/media/poster_humans/team_collab.jpg',
+          woman_portrait: '/media/poster_humans/woman_portrait.jpg',
+          tech_pro: '/media/poster_humans/tech_pro.jpg',
+          creative_lead: '/media/poster_humans/creative_lead.jpg'
+        };
+        const src = map[style] || map.indian_exec;
+        return `<img src="${src}" alt="Team" style="width:100%;height:100%;object-fit:cover;object-position:top center;display:block;" crossorigin="anonymous">`;
+      }
+
+      function buildPosterHtml(tpl, isFullPreview) {
+        const cardId = isFullPreview ? 'socialPosterFullCard' : 'socialPosterCard';
+        const logoHtml = logoDataUrl
+          ? `<div class="jv-logo-slot" data-logo-trigger="1" style="border:1px solid rgba(255,255,255,0.5);padding:5px 8px;background:rgba(255,255,255,0.96);border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,0.18);" title="Click to change logo"><img src="${logoDataUrl}" alt="Logo" style="max-width:96px;max-height:40px;object-fit:contain;display:block;"></div>`
+          : `<div class="jv-logo-slot" data-logo-trigger="1" style="background:rgba(255,255,255,0.92);border-radius:8px;" title="Click to upload company logo"><span>🖼️</span><span>Logo</span></div>`;
+
+        if (tpl.image_url) {
+          return `
+            <div class="jv-poster-card" id="${cardId}" style="min-height:auto;background:#0f172a;position:relative;overflow:hidden;cursor:${isFullPreview ? 'default' : 'pointer'};">
+              <img src="${esc(tpl.image_url)}" alt="${esc(tpl.headline)}" style="width:100%;height:auto;display:block;" crossorigin="anonymous">
+              <div style="position:absolute;top:14px;right:14px;z-index:2;">
+                ${logoHtml}
+              </div>
+            </div>
+          `;
+        }
+
+        const humanHtml = getHumanPhotoHtml(tpl.human_style);
+        let safeHtml = sanitizePosterHtml(tpl.template_html)
+          .replace(/<img\b[^>]*src\s*=\s*["']?\{\{COMPANY_LOGO\}\}["']?[^>]*>/gi, logoHtml)
+          .replace(/<img\b[^>]*src\s*=\s*["']?\{\{HERO_HUMAN\}\}["']?[^>]*>/gi, humanHtml)
+          .replace(/\{\{COMPANY_LOGO\}\}/g, logoHtml)
+          .replace(/\{\{HERO_HUMAN\}\}/g, humanHtml);
+
+        const bgImgUrl = tpl.bg_style === 'office_blur'
+          ? '/media/poster_bgs/office_blur.jpg'
+          : '/media/poster_bgs/abstract_waves.jpg';
+        const bgLayer = tpl.use_bg_image
+          ? `<img src="${bgImgUrl}" alt="" crossorigin="anonymous" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.20;pointer-events:none;z-index:0;">`
+          : '';
+
+        return `
+          <div class="jv-poster-card" id="${cardId}" style="${isFullPreview ? 'min-height:580px;cursor:default;' : ''}">
+            ${bgLayer}
+            <div style="position:relative;z-index:1;flex:1;display:flex;flex-direction:column;">
+              ${safeHtml}
+            </div>
+          </div>
+        `;
+      }
+
+      async function downloadTemplatePng() {
+        if (!data) return;
+        const tpl = getTemplateModel();
+
+        if (tpl.image_url) {
+          try {
+            const bgImg = await new Promise((resolve, reject) => {
+              const im = new Image();
+              im.crossOrigin = 'anonymous';
+              im.onload = () => resolve(im);
+              im.onerror = reject;
+              im.src = tpl.image_url;
+            });
+            const canvas = document.createElement('canvas');
+            canvas.width = bgImg.naturalWidth || 1024;
+            canvas.height = bgImg.naturalHeight || 1536;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+
+            if (logoDataUrl) {
+              await new Promise((resolve) => {
+                const lg = new Image();
+                lg.onload = () => {
+                  const maxW = canvas.width * 0.22;
+                  const maxH = canvas.height * 0.10;
+                  const ratio = Math.min(maxW / lg.width, maxH / lg.height, 1);
+                  const dw = lg.width * ratio;
+                  const dh = lg.height * ratio;
+                  const pad = Math.round(canvas.width * 0.032);
+                  const boxPad = 14;
+                  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+                  ctx.beginPath();
+                  ctx.roundRect(canvas.width - pad - dw - boxPad, pad - boxPad / 2, dw + boxPad * 2, dh + boxPad, 16);
+                  ctx.fill();
+                  ctx.drawImage(lg, canvas.width - pad - dw, pad, dw, dh);
+                  resolve();
+                };
+                lg.onerror = resolve;
+                lg.src = logoDataUrl;
+              });
+            }
+
+            const a = document.createElement('a');
+            a.href = canvas.toDataURL('image/png');
+            a.download = `JobVault_${(tpl.design_name || 'Poster').replace(/\s+/g, '_')}_${jobId}.png`;
+            a.click();
+            toast('Poster downloaded as PNG!');
+            return;
+          } catch (e) {
+            console.warn('Direct image download fallback:', e);
+          }
+        }
+
+        const cardEl = modal.querySelector('#socialPosterCard') || document.querySelector('#socialPosterFullCard');
+        if (!cardEl) return;
+
+        if (typeof window.html2canvas === 'function') {
+          try {
+            const canvas = await window.html2canvas(cardEl, {
+              scale: 2.5,
+              useCORS: true,
+              backgroundColor: null,
+              logging: false
+            });
+            const a = document.createElement('a');
+            a.href = canvas.toDataURL('image/png');
+            a.download = `JobVault_${(tpl.design_name || 'Template').replace(/\s+/g, '_')}_${jobId}.png`;
+            a.click();
+            toast('Template downloaded as PNG!');
+            return;
+          } catch (e) {
+            console.warn('html2canvas fallback:', e);
+          }
+        }
+        toast('Unable to export PNG right now. Please try Full Preview or refresh.', 'bad');
+      }
+
+      function openFullPreview() {
+        const tpl = getTemplateModel();
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px;';
+        ov.innerHTML = `
+          <div style="max-width:520px;width:100%;display:flex;flex-direction:column;gap:12px;" onclick="event.stopPropagation()">
+            ${buildPosterHtml(tpl, true)}
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+              <button class="btn" id="fullPrevClose" style="background:var(--bg-panel);">Close</button>
+              <button class="btn primary" id="fullPrevDownload">⬇ Download PNG</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(ov);
+        ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+        ov.querySelector('#fullPrevClose').onclick = () => ov.remove();
+        ov.querySelector('#fullPrevDownload').onclick = () => downloadTemplatePng();
+      }
+
       async function load() {
         const bodyEl = modal.querySelector('#socialContentBody');
-        bodyEl.innerHTML = '<div style="text-align:center;padding:50px 0;"><div class="spinner" style="margin:0 auto 12px"></div><div class="muted small">AI is reading job details & drafting social posts...</div></div>';
+        modal.querySelector('#downloadTemplateBtn').disabled = true;
+        bodyEl.innerHTML = '<div style="text-align:center;padding:50px 0;"><div class="spinner" style="margin:0 auto 12px"></div><div class="muted small">AI is designing a unique poster &amp; writing posts...</div></div>';
         try {
-          const res = await api(`/jobs/${jobId}/generate-content`, { method: 'POST', body: {} });
+          const res = await api(`/jobs/${jobId}/generate-content`, {
+            method: 'POST',
+            body: {
+              seed: Date.now() + Math.floor(Math.random() * 100000),
+              avoid_layout: lastLayout,
+              avoid_human: lastHuman,
+              custom_prompt: customPromptText.trim() || undefined
+            }
+          });
           data = res.content || {};
+          lastLayout = (data.template && data.template.design_name) || '';
+          lastHuman = (data.template && data.template.human_style) || '';
+          jobMeta = { title: res.title || '', company: res.company || '' };
+          modal.querySelector('#downloadTemplateBtn').disabled = false;
           renderTab();
         } catch (err) {
           bodyEl.innerHTML = `<div class="banner bad">Failed to generate content: ${esc(err.message || err)}</div>`;
+        }
+      }
+
+      async function regeneratePosterWithPrompt(promptVal) {
+        if (!data) return;
+        const cleanPrompt = String(promptVal || '').trim();
+        if (!cleanPrompt) {
+          toast('Please enter a prompt to modify or generate the poster.', 'bad');
+          return;
+        }
+        const wrap = modal.querySelector('#posterPreviewWrap');
+        const applyBtn = modal.querySelector('#applyPosterPromptBtn');
+        const dlBtn = modal.querySelector('#downloadTemplateBtn');
+        if (applyBtn) { applyBtn.disabled = true; applyBtn.textContent = '⏳ Editing Poster...'; }
+        if (dlBtn) dlBtn.disabled = true;
+        if (wrap) {
+          wrap.style.position = 'relative';
+          const ov = document.createElement('div');
+          ov.id = 'posterLoadingOverlay';
+          ov.style.cssText = 'position:absolute;inset:0;background:rgba(15,23,42,0.65);backdrop-filter:blur(3px);z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:10px;color:#fff;gap:10px;';
+          ov.innerHTML = '<div class="spinner"></div><div class="small" style="font-weight:600;">Editing poster with OpenAI...</div>';
+          wrap.appendChild(ov);
+        }
+        try {
+          const res = await api(`/jobs/${jobId}/generate-content`, {
+            method: 'POST',
+            body: {
+              seed: Date.now() + Math.floor(Math.random() * 100000),
+              avoid_layout: lastLayout,
+              avoid_human: lastHuman,
+              custom_prompt: cleanPrompt,
+              current_image_url: (data && data.template && data.template.image_url) || '',
+              poster_only: true
+            }
+          });
+          if (res.content && res.content.template) {
+            data.template = res.content.template;
+            lastLayout = data.template.design_name || '';
+            lastHuman = data.template.human_style || '';
+          }
+          if (dlBtn) dlBtn.disabled = false;
+          renderTab();
+          toast('Poster updated with your prompt!');
+        } catch (err) {
+          const ov = modal.querySelector('#posterLoadingOverlay');
+          if (ov) ov.remove();
+          if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = '🎨 Generate / Modify Poster'; }
+          if (dlBtn) dlBtn.disabled = false;
+          toast(`Failed to modify poster: ${err.message || err}`, 'bad');
         }
       }
 
@@ -3619,15 +3944,76 @@
         const rawVal = activeTab === 'linkedin' ? (data.linkedin || data.post) : (data.instagram || data.caption);
         const text = formatPostText(rawVal);
         copyBtn.textContent = activeTab === 'linkedin' ? '📋 Copy for LinkedIn' : '📸 Copy for Instagram';
+        const tpl = getTemplateModel();
 
         bodyEl.innerHTML = `
-      <div style="font-weight:600;font-size:0.95rem;display:flex;justify-content:space-between;">
-        <span>${activeTab === 'linkedin' ? 'Professional LinkedIn Post' : 'Visual Instagram Caption'}</span>
-        <span class="muted small mono">${text.length} characters</span>
-      </div>
-      <textarea class="input mono" id="socialTextArea" style="width:100%;height:270px;font-family:inherit;font-size:0.92rem;line-height:1.55;padding:12px;background:var(--bg);resize:vertical;" readonly>${esc(text)}</textarea>
-      ${data.hashtags && data.hashtags.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px;"><span class="muted small" style="margin-right:2px">Hashtags:</span>${data.hashtags.map(t => `<span class="vault-tag" style="cursor:pointer;background:var(--bg-sub);border:1px solid var(--border);" title="Click to copy tag" onclick="navigator.clipboard.writeText('${t}');toast('Copied ${t}')">${esc(t)}</span>`).join('')}</div>` : ''}
-    `;
+          <div class="jv-social-grid">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span style="font-weight:700;font-size:0.9rem;">Post Template Preview</span>
+                <button class="btn sm ghost" id="fullPreviewLink" style="padding:2px 6px;font-size:0.78rem;color:#16a34a;text-decoration:underline;">Click card to full preview</button>
+              </div>
+              <div id="posterPreviewWrap">
+                ${buildPosterHtml(tpl, false)}
+              </div>
+              <div style="margin-top:10px;background:var(--bg-sub);border:1px solid var(--border);border-radius:10px;padding:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                  <label for="customPosterPrompt" style="font-size:0.78rem;font-weight:700;color:var(--ink);">✨ Custom Poster Prompt (Modify / New Style)</label>
+                  ${customPromptText ? '<button class="btn sm ghost" id="clearPromptBtn" style="padding:1px 6px;font-size:0.72rem;">Clear</button>' : ''}
+                </div>
+                <textarea class="input" id="customPosterPrompt" rows="2" placeholder="e.g. Dark royal blue &amp; gold theme, smiling female developer with laptop, bold modern typography..." style="width:100%;font-size:0.8rem;line-height:1.4;padding:7px 9px;background:var(--bg);resize:vertical;">${esc(customPromptText)}</textarea>
+                <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+                  <button class="btn sm primary" id="applyPosterPromptBtn" style="font-weight:600;">🎨 Generate / Modify Poster</button>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;min-width:0;">
+              <div style="font-weight:700;font-size:0.9rem;display:flex;justify-content:space-between;align-items:center;">
+                <span>${activeTab === 'linkedin' ? 'LinkedIn Post Content' : 'Instagram Caption Content'}</span>
+                <span class="muted small mono">${text.length} characters</span>
+              </div>
+              <textarea class="input mono" id="socialTextArea" style="width:100%;height:340px;font-family:inherit;font-size:0.88rem;line-height:1.55;padding:12px;background:var(--bg);resize:vertical;" readonly>${esc(text)}</textarea>
+              ${data.hashtags && data.hashtags.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;"><span class="muted small" style="margin-right:2px">Hashtags:</span>${data.hashtags.map(t => `<span class="vault-tag" style="cursor:pointer;background:var(--bg-sub);border:1px solid var(--border);" title="Click to copy tag" onclick="navigator.clipboard.writeText('${esc(t)}');toast('Copied ${esc(t)}')">${esc(t)}</span>`).join('')}</div>` : ''}
+            </div>
+          </div>
+        `;
+
+        const promptInput = bodyEl.querySelector('#customPosterPrompt');
+        const applyBtn = bodyEl.querySelector('#applyPosterPromptBtn');
+        const clearPromptBtn = bodyEl.querySelector('#clearPromptBtn');
+        if (promptInput) {
+          promptInput.oninput = () => { customPromptText = promptInput.value; };
+          promptInput.onkeydown = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault();
+              regeneratePosterWithPrompt(promptInput.value);
+            }
+          };
+        }
+        if (applyBtn) {
+          applyBtn.onclick = () => regeneratePosterWithPrompt(promptInput ? promptInput.value : customPromptText);
+        }
+        if (clearPromptBtn) {
+          clearPromptBtn.onclick = () => {
+            customPromptText = '';
+            if (promptInput) promptInput.value = '';
+            renderTab();
+          };
+        }
+
+        const cardEl = bodyEl.querySelector('#socialPosterCard');
+        const fullLink = bodyEl.querySelector('#fullPreviewLink');
+        if (cardEl) {
+          cardEl.onclick = (e) => {
+            if (e.target.closest('[data-logo-trigger]')) {
+              e.stopPropagation();
+              logoInput.click();
+              return;
+            }
+            openFullPreview();
+          };
+        }
+        if (fullLink) fullLink.onclick = openFullPreview;
       }
 
       modal.querySelectorAll('#socialPlatformSeg button').forEach(btn => {
@@ -3640,6 +4026,7 @@
       });
 
       modal.querySelector('#regenSocialBtn').onclick = () => load();
+      modal.querySelector('#downloadTemplateBtn').onclick = () => downloadTemplatePng();
       modal.querySelector('#copySocialBtn').onclick = () => {
         const ta = modal.querySelector('#socialTextArea');
         if (!ta) return;

@@ -1028,11 +1028,13 @@ def process_screenshot(screenshot):
 
 # ------------------ Social Media Post / Content Generator ------------------
 
-def generate_fallback_social_content(job, tone="professional"):
+def generate_fallback_social_content(job, tone="professional", seed=None, avoid_layout=None):
     """
     Intelligent built-in copywriter that generates formatted,
     high-converting LinkedIn & Instagram posts from job data.
     """
+    import random
+    rng = random.Random(seed) if seed is not None else random.Random()
     title = job.title or "Exciting Opportunity"
     company = job.company or "Reputed Firm"
     loc = job.location or "India"
@@ -1110,11 +1112,81 @@ Please feel free to like, share, and tag peers in your network who might be a gr
 
     summary = f"Generated {tone} social posts for {title} at {company} ({loc})"
 
+    offer_points = [
+        f"Role: {title} ({loc}{mode})",
+        f"Compensation: {salary_str}",
+        "Growth-focused environment & impactful projects",
+    ]
+    ideal_points = [
+        f"Experience: {exp_str}",
+        f"Qualification: {job.qualification}" if job.qualification else "Strong problem-solving & domain skills",
+        str(job.other_details).strip()[:80] if job.other_details else "Passionate team player ready to make an impact",
+    ]
+
+    fallback_themes = [
+        ("Studio Blue Gradient", "linear-gradient(180deg,#93A8F4 0%,#DCE4FD 55%,#F4F7FF 100%)", "#1E3A8A", "#3B82F6", "#0F172A", "#334155", "#1E40AF", "team_collab"),
+        ("Slate & Taupe Geometric", "#F4F4F5", "#4B5550", "#A68A6E", "#18181B", "#3F3F46", "#1F2421", "woman_portrait"),
+        ("Midnight Tech Studio", "linear-gradient(160deg,#0F172A 0%,#1E293B 100%)", "#38BDF8", "#818CF8", "#F8FAFC", "#CBD5E1", "#020617", "tech_pro"),
+        ("Warm Editorial Coral", "linear-gradient(165deg,#FFF7ED 0%,#FFEDD5 100%)", "#9A3412", "#EA580C", "#1C1917", "#57534E", "#7C2D12", "creative_lead"),
+    ]
+    pool = [p for p in fallback_themes if p[0] != avoid_layout] or fallback_themes
+    d_name, bg, pri, sec, txt, mut, fbg, h_style = rng.choice(pool)
+
+    offers_li = "".join(
+        f'<div style="display:flex;gap:6px;align-items:flex-start;margin-bottom:4px;font-size:10.5px;line-height:1.35;color:#fff;"><span style="font-weight:900;">•</span><span>{x}</span></div>'
+        for x in offer_points
+    )
+    ideal_li = "".join(
+        f'<div style="display:flex;gap:6px;align-items:flex-start;margin-bottom:4px;font-size:10px;line-height:1.35;color:{txt};"><span style="color:{pri};font-weight:900;">✓</span><span>{x}</span></div>'
+        for x in ideal_points
+    )
+
+    fallback_html = f"""
+    <div style="width:100%;min-height:500px;background:{bg};color:{txt};font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden;box-sizing:border-box;">
+      <div style="padding:18px 18px 8px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        {{{{COMPANY_LOGO}}}}
+        <span style="font-size:10px;font-weight:700;color:{pri};letter-spacing:0.04em;">{company}</span>
+      </div>
+      <div style="padding:6px 18px 0;display:grid;grid-template-columns:1.1fr 0.9fr;gap:12px;align-items:start;">
+        <div>
+          <div style="font-family:Georgia,serif;font-size:16px;font-weight:700;color:{pri};line-height:1;">we are</div>
+          <div style="font-family:Georgia,serif;font-size:32px;font-weight:800;color:{pri};line-height:0.95;margin-bottom:8px;">hiring!</div>
+          <div style="font-size:12px;font-weight:800;color:{txt};margin-bottom:4px;">{title}</div>
+          <div style="font-size:10px;line-height:1.4;color:{mut};margin-bottom:8px;">Join {company} in {loc}{mode}.</div>
+          {ideal_li}
+        </div>
+        <div style="background:linear-gradient(160deg,{pri},{sec});color:#fff;border-radius:16px;padding:12px;box-shadow:0 10px 24px rgba(0,0,0,0.12);position:relative;">
+          <div style="font-size:9.5px;font-weight:800;letter-spacing:0.06em;margin-bottom:6px;opacity:0.95;">WE ARE LOOKING FOR</div>
+          {offers_li}
+        </div>
+      </div>
+      <div style="padding:8px 18px 14px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;">
+        <div style="width:185px;height:190px;border-radius:20px;overflow:hidden;border:3px solid #fff;box-shadow:0 12px 26px rgba(0,0,0,0.16);flex-shrink:0;">
+          {{{{HERO_HUMAN}}}}
+        </div>
+        <div style="text-align:right;flex:1;padding-bottom:6px;">
+          <div style="font-size:9px;color:{mut};margin-bottom:2px;">send your resume to</div>
+          <div style="font-size:10.5px;font-weight:800;color:{txt};margin-bottom:10px;word-break:break-word;">{contact_str}</div>
+          <span style="display:inline-block;padding:8px 18px;border-radius:999px;background:{fbg};color:#fff;font-size:10.5px;font-weight:800;letter-spacing:0.05em;">APPLY NOW</span>
+        </div>
+      </div>
+    </div>
+    """.strip()
+
+    template_data = {
+        "design_name": d_name,
+        "human_style": h_style,
+        "template_html": fallback_html,
+        "headline": title,
+        "company": company,
+    }
+
     return {
         "linkedin": linkedin_post.strip(),
         "instagram": instagram_post.strip(),
         "hashtags": hashtags,
         "summary": summary,
+        "template": template_data,
         "engine": "smart-fallback (offline/quota ready)",
     }
 
@@ -1162,10 +1234,11 @@ def format_social_post_text(val):
     return str(val).strip()
 
 
-def generate_social_content(job, platform="all", tone="professional"):
+def generate_social_content(job, platform="all", tone="professional", seed=None, avoid_layout=None, custom_prompt=None, poster_only=False, current_image_url=None):
     """
-    Generates tailored LinkedIn and Instagram posts for a given job.
-    Uses OpenAI GPT-4o if active API key with quota is available,
+    Generates tailored LinkedIn and Instagram posts plus a unique,
+    art-directed hiring poster template for a given job.
+    Uses OpenAI if active API key with quota is available,
     otherwise seamlessly uses the built-in smart copywriter.
     """
     from dotenv import load_dotenv
@@ -1176,21 +1249,170 @@ def generate_social_content(job, platform="all", tone="professional"):
     if openai_key:
         try:
             import openai
+            import random
+            import base64
+            import time
+            from pathlib import Path
             client = openai.OpenAI(api_key=openai_key)
+            img_model = os.getenv("OPENAI_IMAGE_MODEL", "chatgpt-image-latest")
 
-            system_prompt = (
-                "You are an expert recruitment copywriter and social media strategist.\n"
-                "Craft 2 high-converting social media posts based on the provided job data.\n"
-                "Return a JSON object with strictly these keys:\n"
-                "- 'linkedin': A single comprehensive, formatted STRING (with line breaks, emojis, bullet points, and CTA) ready to post directly on LinkedIn. DO NOT return a nested object.\n"
-                "- 'instagram': A single catchy, formatted STRING (with emojis, concise perks, and CTA) ready to post directly on Instagram. DO NOT return a nested object.\n"
-                "- 'hashtags': An array of 6-10 relevant hashtags as strings.\n"
-                "- 'summary': A brief one-line summary string.\n"
-                "IMPORTANT: 'linkedin' and 'instagram' MUST be plain text strings, NOT nested dictionaries or objects."
+            # Direct custom-prompt edit / generation path (bypasses gpt-4o-mini dilution)
+            if poster_only and custom_prompt and str(custom_prompt).strip():
+                user_prompt = str(custom_prompt).strip()
+                fallback_data = generate_fallback_social_content(job, tone=tone, seed=seed, avoid_layout=avoid_layout)
+                fb_tpl = fallback_data["template"]
+
+                # Resolve local poster file if current_image_url is provided
+                local_img_path = None
+                if current_image_url:
+                    media_url = getattr(settings, "MEDIA_URL", "/media/")
+                    rel = str(current_image_url).strip()
+                    if rel.startswith(media_url):
+                        rel = rel[len(media_url):].lstrip("/\\")
+                        cand = Path(settings.MEDIA_ROOT) / rel
+                        if cand.is_file():
+                            local_img_path = cand
+
+                image_url = ""
+                image_error = ""
+                try:
+                    if local_img_path:
+                        edit_prompt = (
+                            f"{user_prompt}. "
+                            "Apply every requested change accurately while keeping the rest of the poster crisp, "
+                            "photorealistic, readable, and keeping the top-right corner clean for a logo overlay."
+                        )
+                        with open(local_img_path, "rb") as img_file:
+                            try:
+                                img_resp = client.images.edit(
+                                    model=img_model,
+                                    image=img_file,
+                                    prompt=edit_prompt,
+                                    size="1024x1536",
+                                )
+                            except Exception:
+                                img_file.seek(0)
+                                img_resp = client.images.edit(
+                                    model=img_model,
+                                    image=img_file,
+                                    prompt=edit_prompt,
+                                    size="1024x1024",
+                                )
+                    else:
+                        gen_prompt = (
+                            f"{user_prompt}. "
+                            f"Job context: '{job.title or 'Open Role'}' at '{job.company or 'Company'}', "
+                            f"apply contact '{job.apply_contact or ''}'. "
+                            "Leave the top-right corner clean for a company logo overlay."
+                        )
+                        try:
+                            img_resp = client.images.generate(
+                                model=img_model,
+                                prompt=gen_prompt,
+                                size="1024x1536",
+                                n=1,
+                            )
+                        except Exception:
+                            img_resp = client.images.generate(
+                                model=img_model,
+                                prompt=gen_prompt,
+                                size="1024x1024",
+                                n=1,
+                            )
+
+                    b64_data = img_resp.data[0].b64_json if img_resp.data else None
+                    if b64_data:
+                        out_dir = Path(settings.MEDIA_ROOT) / "generated_posters"
+                        out_dir.mkdir(parents=True, exist_ok=True)
+                        fname = f"poster_{job.id}_{int(time.time() * 1000)}.png"
+                        (out_dir / fname).write_bytes(base64.b64decode(b64_data))
+                        media_url = getattr(settings, "MEDIA_URL", "/media/")
+                        if not media_url.endswith("/"):
+                            media_url += "/"
+                        image_url = f"{media_url}generated_posters/{fname}"
+                    elif img_resp.data and getattr(img_resp.data[0], "url", None):
+                        image_url = img_resp.data[0].url
+                    else:
+                        image_error = "OpenAI returned no image data."
+                except Exception as exc:
+                    image_error = str(exc)
+
+                return {
+                    "linkedin": "",
+                    "instagram": "",
+                    "hashtags": [],
+                    "summary": "",
+                    "image_error": image_error,
+                    "template": {
+                        "design_name": "Custom Edited Poster" if local_img_path else "Custom Prompt Poster",
+                        "human_style": fb_tpl["human_style"],
+                        "image_url": image_url,
+                        "template_html": fb_tpl["template_html"],
+                        "headline": job.title or fb_tpl["headline"],
+                        "company": job.company or fb_tpl["company"],
+                    },
+                    "engine": f"openai ({img_model} {'edit' if local_img_path else 'generate'})",
+                }
+
+            design_directions = [
+                "Canva Studio Gradient (soft pastel-to-white vertical gradient background, oversized serif 'we are hiring!' headline, floating rounded 'WE ARE LOOKING FOR' card with bullet points, circular role badge, bottom-left real human photo over decorative circle, bottom-right 'APPLY NOW' pill + resume email)",
+                "Corporate Geometric Split (clean light gray/white base with bold slate-green/navy center horizontal band, left angled/hexagonal human portrait frame with subtle dot grid, bold 'We Are HIRING' + role title, warm taupe/accent slanted bullet box, bottom-left 'APPLY NOW' pill + bottom-right 'SEND YOUR CV TO')",
+                "Midnight Tech Glassmorphic (deep navy/charcoal background with glowing cyan/purple radial blur orbs, sleek rounded glass cards, crisp white/cyan typography, human photo in a glowing arch frame on right, gradient 'APPLY NOW' pill)",
+                "Editorial Warm Coral & Cream (warm ivory paper canvas, bold terracotta/coral hero block, editorial serif headline, human portrait in a clean rounded arch frame, structured highlights & strong dark footer bar)",
+                "Vibrant Indigo & Magenta Startup (rich indigo-to-violet header band, overlapping floating white card with soft shadow, colorful pill chips, human photo in a modern rounded card, bold CTA pill)"
+            ]
+            available_dirs = [d for d in design_directions if not (avoid_layout and avoid_layout.lower() in d.lower())] or design_directions
+            chosen_dir = random.Random(seed).choice(available_dirs) if seed is not None else random.choice(available_dirs)
+
+            user_instruction_rule = (
+                f"      0. HIGHEST PRIORITY — USER'S CUSTOM PROMPT / MODIFICATION: \"{custom_prompt}\". Follow this exact creative direction, color, human style, or modification!\n"
+                if custom_prompt else ""
             )
+
+            if poster_only:
+                system_prompt = (
+                    "You are a senior ChatGPT/Canva art director.\n"
+                    "Write a **detailed, photorealistic AI image-generation prompt** (`poster_prompt`) "
+                    "to generate or modify a stunning vertical 4:5 hiring poster image via OpenAI Image Generation.\n\n"
+                    "Return a single valid JSON object with strictly one key 'template' containing:\n"
+                    "    - 'design_name': Short creative style name.\n"
+                    "    - 'headline': Job title string.\n"
+                    "    - 'company': Company name string.\n"
+                    "    - 'poster_prompt': A rich 70-130 word prompt for `chatgpt-image-latest`.\n"
+                    "      Rules:\n"
+                    f"{user_instruction_rule}"
+                    f"      1. Art Direction baseline (unless overridden by user's custom prompt): **{chosen_dir}**.\n"
+                    "      2. Include photorealistic smiling professional human(s) matching the role/user prompt.\n"
+                    "      3. Include crisp readable poster text: 'WE ARE HIRING', job title, company name, 3 short key highlights, 'APPLY NOW' button, and apply contact.\n"
+                    "      4. Leave a **clean empty space in the top-right corner** with no text or logos (for the user's uploaded logo overlay)."
+                )
+            else:
+                system_prompt = (
+                    "You are an elite recruitment copywriter AND senior ChatGPT/Canva art director.\n"
+                    "Craft 2 high-converting social media posts AND write a **detailed, photorealistic AI image-generation prompt** (`poster_prompt`) "
+                    "to generate a stunning, agency-grade hiring poster image via OpenAI Image Generation.\n\n"
+                    "Return a single valid JSON object with strictly these keys:\n"
+                    "- 'linkedin': Formatted plain STRING for LinkedIn (with line breaks, emojis, bullets, CTA). NOT an object.\n"
+                    "- 'instagram': Formatted plain STRING for Instagram (with emojis, perks, CTA). NOT an object.\n"
+                    "- 'hashtags': Array of 6-10 hashtag strings.\n"
+                    "- 'summary': Brief one-line summary string.\n"
+                    "- 'template': Object with these exact keys:\n"
+                    "    - 'design_name': Short creative style name (e.g. 'Royal Blue Studio Gradient', 'Slate Geometric Editorial').\n"
+                    "    - 'headline': Job title string.\n"
+                    "    - 'company': Company name string.\n"
+                    "    - 'poster_prompt': A rich 70-120 word prompt for `chatgpt-image-latest` to generate a vertical 4:5 hiring poster.\n"
+                    "      Rules for `poster_prompt`:\n"
+                    f"{user_instruction_rule}"
+                    f"      1. Art Direction for THIS run: **{chosen_dir}** (make it completely different from '{avoid_layout or 'none'}').\n"
+                    "      2. MUST include a **photorealistic, smiling professional human** (or 2 collaborating professionals) dressed appropriately for the role, seamlessly integrated into the poster composition.\n"
+                    "      3. MUST specify exact crisp readable poster text: 'WE ARE HIRING', the exact job title, company name, 3 short bullet points from the job details, 'APPLY NOW' button, and the exact apply contact/email.\n"
+                    "      4. MUST instruct to leave a **clean empty space in the top-right corner** with no text or logos there (so the user's own company logo can be overlaid cleanly).\n"
+                    "      5. Specify modern Canva/Dribbble graphic design quality, harmonious color palette, sharp typography, no watermarks."
+                )
 
             job_payload = {
                 "title": job.title,
+                "sector": job.sector,
                 "company": job.company,
                 "location": job.location,
                 "work_mode": job.work_mode,
@@ -1202,34 +1424,95 @@ def generate_social_content(job, platform="all", tone="professional"):
                 "apply_contact": job.apply_contact,
                 "tone": tone,
                 "requested_platform": platform,
+                "variation_seed": seed or random.randint(1000, 999999),
+                "avoid_design": avoid_layout,
+                "user_custom_prompt": custom_prompt,
             }
 
             response = client.chat.completions.create(
                 model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
                 messages=[
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": f"Generate social media posts for this job:\n{json.dumps(job_payload, default=str)}"}
+                    {"role": "user", "content": f"Create {'poster prompt' if poster_only else 'social posts and a ChatGPT image-gen poster prompt'} for this job:\n{json.dumps(job_payload, default=str)}"}
                 ],
                 response_format={"type": "json_object"},
-                temperature=0.7,
+                temperature=0.92,
             )
 
             data = json.loads(response.choices[0].message.content)
+            fallback_data = generate_fallback_social_content(job, tone=tone, seed=seed, avoid_layout=avoid_layout)
             raw_li = data.get("linkedin")
             raw_ig = data.get("instagram")
-            linkedin_text = format_social_post_text(raw_li) or generate_fallback_social_content(job, tone)["linkedin"]
-            instagram_text = format_social_post_text(raw_ig) or generate_fallback_social_content(job, tone)["instagram"]
+            linkedin_text = "" if poster_only else (format_social_post_text(raw_li) or fallback_data["linkedin"])
+            instagram_text = "" if poster_only else (format_social_post_text(raw_ig) or fallback_data["instagram"])
+
+            raw_tpl = data.get("template") if isinstance(data.get("template"), dict) else {}
+            fb_tpl = fallback_data["template"]
+
+            poster_prompt = str(raw_tpl.get("poster_prompt") or "").strip()
+            if not poster_prompt:
+                poster_prompt = (
+                    f"Modern agency-quality vertical hiring poster for '{job.title or 'Open Role'}' at '{job.company or 'Our Company'}'. "
+                    f"Style: {chosen_dir}. Features a photorealistic smiling professional in modern office attire, crisp bold typography "
+                    f"'WE ARE HIRING', job title '{job.title or ''}', key highlights, 'APPLY NOW' pill button, and contact '{job.apply_contact or ''}'. "
+                    "Leave the top-right corner clean and empty for a company logo overlay."
+                )
+
+            image_url = ""
+            try:
+                import base64
+                import time
+                from pathlib import Path
+                img_model = os.getenv("OPENAI_IMAGE_MODEL", "chatgpt-image-latest")
+                try:
+                    img_resp = client.images.generate(
+                        model=img_model,
+                        prompt=poster_prompt,
+                        size="1024x1536",
+                        n=1,
+                    )
+                except Exception:
+                    img_resp = client.images.generate(
+                        model=img_model,
+                        prompt=poster_prompt,
+                        size="1024x1024",
+                        n=1,
+                    )
+                b64_data = img_resp.data[0].b64_json if img_resp.data else None
+                if b64_data:
+                    out_dir = Path(settings.MEDIA_ROOT) / "generated_posters"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    fname = f"poster_{job.id}_{int(time.time() * 1000)}.png"
+                    (out_dir / fname).write_bytes(base64.b64decode(b64_data))
+                    media_url = getattr(settings, "MEDIA_URL", "/media/")
+                    if not media_url.endswith("/"):
+                        media_url += "/"
+                    image_url = f"{media_url}generated_posters/{fname}"
+                elif img_resp.data and getattr(img_resp.data[0], "url", None):
+                    image_url = img_resp.data[0].url
+            except Exception:
+                image_url = ""
+
+            template_data = {
+                "design_name": str(raw_tpl.get("design_name") or fb_tpl["design_name"]).strip(),
+                "human_style": fb_tpl["human_style"],
+                "image_url": image_url,
+                "template_html": fb_tpl["template_html"],
+                "headline": str(raw_tpl.get("headline") or fb_tpl["headline"]).strip(),
+                "company": str(raw_tpl.get("company") or fb_tpl["company"]).strip(),
+            }
 
             return {
                 "linkedin": linkedin_text,
                 "instagram": instagram_text,
                 "hashtags": data.get("hashtags") or ["#Hiring", "#JobAlert", "#Career"],
                 "summary": data.get("summary") or f"AI-generated social content for {job.title}",
-                "engine": "openai (gpt-4o)",
+                "template": template_data,
+                "engine": f"openai ({os.getenv('OPENAI_IMAGE_MODEL', 'chatgpt-image-latest')})",
             }
         except Exception:
             # If OpenAI throws quota or network error, fallback to smart copywriter
             pass
 
-    return generate_fallback_social_content(job, tone=tone)
+    return generate_fallback_social_content(job, tone=tone, seed=seed, avoid_layout=avoid_layout)
 

@@ -94,10 +94,11 @@
     - Identical 12 columns across every sheet with Navy Dark Header (`#15202C`), auto-width columns, and auto-filters.
     - In-app **Copy for Excel** feature copies the exact 12 columns formatted with tab delimiters for direct clipboard pasting.
 
-12. **AI Social Media Content Generator (LinkedIn & Instagram)**:
-    - Automatically generates high-converting, platform-optimized social media posts from screenshot OCR and job attributes.
-    - **LinkedIn**: Professional format with engaging hook, company overview, role bullets, application link, and industry hashtags.
-    - **Instagram**: Catchy caption with clean layout, emojis, quick-read summary, CTA, and 8-12 trending career hashtags.
+12. **AI Social Media Content & Hiring Poster Generator (LinkedIn & Instagram)**:
+    - Automatically generates high-converting, platform-optimized social media posts (`gpt-4o-mini`) alongside bespoke AI hiring poster visuals (`chatgpt-image-latest`).
+    - **LinkedIn & Instagram Copy**: Tailored hook, company overview, role bullets, application CTA, and hashtags.
+    - **Direct AI Poster Generation & Editing**: Generates vertical (`1024×1536`) photorealistic hiring posters saved to `media/generated_posters/`, with a **Custom Poster Prompt** box that edits the current poster directly via `client.images.edit` (`poster_only=true`) without altering the post text.
+    - **Company Logo Upload & Full-Res PNG Export**: Upload a custom logo (persisted in `localStorage`) that overlays cleanly on the top-right corner of every poster, with click-to-zoom **Full Preview** and one-click **Download Template (PNG)** export.
 
 13. **Strict Credential-Based Authentication**:
     - JWT Access and Refresh tokens with hashed password verification.
@@ -285,8 +286,9 @@ When downloading the Excel workbook (`/api/export.xlsx`), **all sheets** strictl
 - **Database Engine**: PostgreSQL 14+ (production) / SQLite3 (development)
 - **Authentication**: JWT (`rest_framework_simplejwt`) with strict password hashing
 - **PDF & Rendering Engine**: `pypdfium2` (native ~144 DPI C-bindings rendering), `pypdf`
-- **AI OCR & Vision Extraction**:
-  - **OpenAI Vision API**: `gpt-4o-mini` / `gpt-4o` with `detail: high`
+- **AI OCR, Content & Poster Generation**:
+  - **OpenAI Vision & Chat API**: `gpt-4o-mini` / `gpt-4o` with `detail: high`
+  - **OpenAI Image Generation & Editing**: `chatgpt-image-latest` (`images.generate` & `images.edit`)
   - **Google Gemini API**: `gemini-2.5-flash` / `gemini-1.5-flash`
 - **Image Processing**: Pillow (PIL) 12.3+
 - **Excel & Spreadsheet Engine**: `openpyxl` 3.1+ (Navy Dark styling `#15202C`, auto-filters, text wrapping)
@@ -477,7 +479,7 @@ files: [binary file data]
 | `POST` | `/api/jobs/<id>/reject/` | No | Moves a job to `rejected` status. |
 | `POST` | `/api/jobs/<id>/restore/` | No | Restores a previously rejected job back to `review` status. |
 | `DELETE` | `/api/jobs/<id>/` | No | Permanently deletes a job from the database. |
-| `POST` | `/api/jobs/<id>/generate-content/` | No | Uses AI to generate platform-ready social media posts for **LinkedIn** and **Instagram**, complete with hashtags, summaries, and application CTAs. |
+| `POST` | `/api/jobs/<id>/generate-content/` | No | Generates **LinkedIn** & **Instagram** posts plus an AI hiring poster (`chatgpt-image-latest`). Supports `custom_prompt`, `poster_only`, `current_image_url`, `seed`, and `avoid_layout` for direct poster editing (`images.edit`) and variation. |
 
 #### Sample Paginated Jobs Response:
 ```http
@@ -510,7 +512,7 @@ GET /api/jobs/?page=1&page_size=50&status=synced
 }
 ```
 
-#### Sample Social Content Generation Response:
+#### Sample Social Content & Poster Generation Response:
 ```json
 {
   "ok": true,
@@ -521,7 +523,14 @@ GET /api/jobs/?page=1&page_size=50&status=synced
     "linkedin": "🌟 We are Hiring! | Junior Talent Acquisition Specialist at LevelupForWomen 🚀\n\n📍 Location: Gurgaon (Work From Home)\n💼 Experience: 1+ Years\n💰 CTC: ₹20,000–25,000 per month\n\n👉 Apply Here: https://lnkd.in/gRCMmh9d\n\n#TalentAcquisition #RemoteJobs #Hiring #HRJobs",
     "instagram": "💼✨ NEW JOB ALERT: Junior Talent Acquisition Specialist!\n\n🏢 LevelupForWomen\n📍 Remote / Gurgaon\n⏳ 1+ Years Experience\n💵 ₹20k - ₹25k / mo\n\nApply via link in bio! 📲\n\n#Hiring #WorkFromHome #Recruiter #JobOpportunity",
     "summary": "Junior Talent Acquisition Specialist at LevelupForWomen (Remote)",
-    "hashtags": ["#TalentAcquisition", "#RemoteJobs", "#HiringNow", "#Recruitment"]
+    "hashtags": ["#TalentAcquisition", "#RemoteJobs", "#HiringNow", "#Recruitment"],
+    "template": {
+      "design_name": "Studio Blue Gradient",
+      "image_url": "/media/generated_posters/poster_1_1796022877871.png",
+      "headline": "Junior Talent Acquisition Specialist",
+      "company": "LevelupForWomen"
+    },
+    "engine": "openai (chatgpt-image-latest)"
   }
 }
 ```
