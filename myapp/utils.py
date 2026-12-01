@@ -7,7 +7,7 @@ from django.conf import settings
 from django.utils import timezone
 from PIL import Image
 
-from .models import ActivityLog, AppSetting, Job, Screenshot
+from myapp.models import ActivityLog, AppSetting, Job, Screenshot
 
 DEFAULT_AI = {
     "provider": "openai" if (os.getenv("OPENAI_API_KEY") or getattr(settings, "OPENAI_API_KEY", "")) else ("gemini" if (os.getenv("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", "")) else "mock"),
