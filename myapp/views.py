@@ -37,10 +37,13 @@ from myapp.serializers import (
     VerifyResetTokenSerializer,
 )
 from myapp.utils import (
+    DEFAULT_PROMPT,
     PROMPT,
+    build_full_extraction_prompt,
     classify_job,
     calculate_fingerprint,
     generate_job_id,
+    get_active_prompt,
     get_expected_job_id_prefix,
     get_ai_settings,
     get_columns_setting,
@@ -52,6 +55,7 @@ from myapp.utils import (
     process_screenshot,
     sanitize_val,
     set_setting,
+    sync_prompt_to_utils_file,
 )
 
 
@@ -757,9 +761,8 @@ class SettingsView(APIView):
         columns = get_columns_setting()
         vaults = get_vault_names()
 
-        prompt_text = PROMPT
-        if ai.get("extraInstructions"):
-            prompt_text += f"\n\nAdditional instructions from the admin:\n{ai['extraInstructions']}"
+        base_prompt = get_active_prompt(ai)
+        prompt_text = build_full_extraction_prompt(ai.get("extraInstructions", ""), ai)
 
         gemini_configured = bool(os.getenv("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", ""))
         openai_configured = bool(os.getenv("OPENAI_API_KEY") or getattr(settings, "OPENAI_API_KEY", ""))
@@ -778,12 +781,30 @@ class SettingsView(APIView):
                 "providers": providers,
                 "vaults": vaults,
                 "prompt": prompt_text,
+                "basePrompt": base_prompt,
+                "defaultPrompt": DEFAULT_PROMPT,
+                "isCustomPrompt": bool(str(ai.get("customPrompt") or "").strip()),
+                "promptHistoryCount": len(ai.get("promptHistory") or []),
             }
         )
 
 
 class SettingsAiView(APIView):
     permission_classes = [AllowAny]
+
+    def _ai_response_payload(self, ai):
+        return {
+            **ai,
+            "basePrompt": get_active_prompt(ai),
+            "defaultPrompt": DEFAULT_PROMPT,
+            "prompt": build_full_extraction_prompt(ai.get("extraInstructions", ""), ai),
+            "isCustomPrompt": bool(str(ai.get("customPrompt") or "").strip()),
+            "promptHistoryCount": len(ai.get("promptHistory") or []),
+        }
+
+    def get(self, request):
+        ai = get_ai_settings()
+        return Response(self._ai_response_payload(ai))
 
     def put(self, request):
         data = request.data
@@ -798,14 +819,64 @@ class SettingsAiView(APIView):
         for k in ["strict", "dedupe"]:
             if k in data:
                 ai[k] = bool(data[k])
-        if "extraInstructions" in data:
-            ai["extraInstructions"] = str(data["extraInstructions"])
         if "provider" in data:
             ai["provider"] = str(data["provider"])
 
+        prev_custom = str(ai.get("customPrompt") or "").strip()
+        prev_extra = str(ai.get("extraInstructions") or "").strip()
+        history = ai.get("promptHistory")
+        if not isinstance(history, list):
+            history = []
+        else:
+            history = list(history)
+
+        prompt_reverted = False
+        prompt_changed = False
+
+        if data.get("revertLatest"):
+            if history:
+                last_state = history.pop()
+                ai["customPrompt"] = str((last_state or {}).get("customPrompt") or "").strip()
+                ai["extraInstructions"] = str((last_state or {}).get("extraInstructions") or "").strip()
+            else:
+                ai["customPrompt"] = ""
+                ai["extraInstructions"] = ""
+            ai["promptHistory"] = history
+            prompt_reverted = True
+        else:
+            if "extraInstructions" in data:
+                ai["extraInstructions"] = str(data.get("extraInstructions") or "").strip()
+
+            if data.get("resetPrompt"):
+                ai["customPrompt"] = ""
+            elif "customPrompt" in data:
+                raw_prompt = str(data.get("customPrompt") or "").strip()
+                ai["customPrompt"] = "" if (not raw_prompt or raw_prompt == DEFAULT_PROMPT.strip()) else raw_prompt
+
+            new_custom = str(ai.get("customPrompt") or "").strip()
+            new_extra = str(ai.get("extraInstructions") or "").strip()
+            if new_custom != prev_custom or new_extra != prev_extra:
+                history.append({
+                    "customPrompt": prev_custom,
+                    "extraInstructions": prev_extra,
+                })
+                ai["promptHistory"] = history[-20:]
+                prompt_changed = True
+
         set_setting("ai", ai)
-        ActivityLog.objects.create(action="Admin", details=f"AI settings saved · auto-approve at {ai['threshold']}%")
-        return Response(ai)
+        if prompt_changed or prompt_reverted:
+            sync_prompt_to_utils_file(build_full_extraction_prompt(ai.get("extraInstructions", ""), ai))
+
+        if prompt_reverted:
+            mode_lbl = "custom" if ai.get("customPrompt") else "default"
+            ActivityLog.objects.create(action="Admin", details=f"Latest AI prompt change removed · reverted to {mode_lbl}")
+        elif prompt_changed:
+            mode_lbl = "custom" if ai.get("customPrompt") else "default"
+            ActivityLog.objects.create(action="Admin", details=f"AI prompt updated ({mode_lbl}) · auto-approve at {ai['threshold']}%")
+        else:
+            ActivityLog.objects.create(action="Admin", details=f"AI settings saved · auto-approve at {ai['threshold']}%")
+
+        return Response(self._ai_response_payload(ai))
 
 
 class SettingsRulesView(APIView):

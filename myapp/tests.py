@@ -108,7 +108,7 @@ class JobVaultAPITests(APITestCase):
             status="review",
             flags=[]
         )
-
+        
         # Approve
         res = self.client.post(f"/api/jobs/{job.id}/approve")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -405,6 +405,102 @@ class JobVaultAPITests(APITestCase):
         self.assertIn("Remote Access Vault", res_test.data["vault"])
         self.assertIn("Management Access Vault", res_test.data["vault"])
         self.assertIn("Leadership Access Vault", res_test.data["vault"])
+
+    def test_custom_ai_prompt_management(self):
+        from myapp.utils import DEFAULT_PROMPT, build_full_extraction_prompt, get_active_prompt
+
+        # 1. Default prompt state
+        res_init = self.client.get("/api/settings")
+        self.assertEqual(res_init.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_init.data["basePrompt"], DEFAULT_PROMPT)
+        self.assertEqual(res_init.data["defaultPrompt"], DEFAULT_PROMPT)
+        self.assertFalse(res_init.data["isCustomPrompt"])
+        self.assertEqual(get_active_prompt(), DEFAULT_PROMPT)
+
+        # 2. Save custom prompt + extra instructions (existing + new together)
+        custom_prompt = DEFAULT_PROMPT + "\n- Always highlight walk-in venue details."
+        res_put = self.client.put("/api/settings/ai", {
+            "threshold": 85,
+            "customPrompt": custom_prompt,
+            "extraInstructions": "Treat WFH as Remote."
+        }, format="json")
+        self.assertEqual(res_put.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_put.data["isCustomPrompt"])
+        self.assertEqual(res_put.data["threshold"], 85)
+        self.assertEqual(res_put.data["basePrompt"], custom_prompt.strip())
+        self.assertIn("Treat WFH as Remote.", res_put.data["prompt"])
+        self.assertIn("Always highlight walk-in venue details.", get_active_prompt())
+        self.assertIn("Treat WFH as Remote.", build_full_extraction_prompt("Treat WFH as Remote."))
+
+        # 3. Verify GET /api/settings reflects saved custom prompt
+        res_after = self.client.get("/api/settings")
+        self.assertEqual(res_after.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_after.data["isCustomPrompt"])
+        self.assertEqual(res_after.data["basePrompt"], custom_prompt.strip())
+        self.assertIn("Treat WFH as Remote.", res_after.data["prompt"])
+
+        # 4. Step-by-step revert: add a 2nd custom change, then revert ONLY the latest change
+        custom_prompt_v2 = custom_prompt + "\n- Expand BLR to Bengaluru."
+        res_v2 = self.client.put("/api/settings/ai", {
+            "customPrompt": custom_prompt_v2,
+            "extraInstructions": "Treat WFH as Remote.\nIgnore courses."
+        }, format="json")
+        self.assertEqual(res_v2.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_v2.data["promptHistoryCount"], 2)
+        self.assertIn("Expand BLR to Bengaluru.", res_v2.data["basePrompt"])
+
+        # Revert latest change -> removes ONLY v2, keeps v1 intact!
+        res_rev1 = self.client.put("/api/settings/ai", {"revertLatest": True}, format="json")
+        self.assertEqual(res_rev1.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_rev1.data["promptHistoryCount"], 1)
+        self.assertNotIn("Expand BLR to Bengaluru.", res_rev1.data["basePrompt"])
+        self.assertIn("Always highlight walk-in venue details.", res_rev1.data["basePrompt"])
+        self.assertEqual(res_rev1.data["extraInstructions"], "Treat WFH as Remote.")
+
+        # Revert again -> returns to default built-in prompt
+        res_rev2 = self.client.put("/api/settings/ai", {"revertLatest": True}, format="json")
+        self.assertEqual(res_rev2.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_rev2.data["promptHistoryCount"], 0)
+        self.assertFalse(res_rev2.data["isCustomPrompt"])
+        self.assertEqual(res_rev2.data["basePrompt"], DEFAULT_PROMPT)
+        self.assertEqual(res_rev2.data["extraInstructions"], "")
+
+        # 5. Reset back to default prompt while keeping extraInstructions
+        res_reset = self.client.put("/api/settings/ai", {
+            "resetPrompt": True,
+            "extraInstructions": "Keep existing extra rule."
+        }, format="json")
+        self.assertEqual(res_reset.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_reset.data["isCustomPrompt"])
+        self.assertEqual(res_reset.data["basePrompt"], DEFAULT_PROMPT)
+        self.assertIn("Keep existing extra rule.", res_reset.data["prompt"])
+
+        # 6. Dashboard HTML renders with AI Prompt button and Remove Latest Change button
+        res_dash = self.client.get("/dashboard/")
+        self.assertEqual(res_dash.status_code, status.HTTP_200_OK)
+        self.assertIn(b"openPromptModal", res_dash.content)
+        self.assertIn(b"pmRevertBtn", res_dash.content)
+
+        # 7. File sync updates PROMPT cleanly on add and removes on revert
+        import os, shutil, tempfile
+        from myapp.utils import DEFAULT_PROMPT, sync_prompt_to_utils_file
+        utils_path = os.path.join(os.path.dirname(__file__), "utils.py")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_utils = os.path.join(tmpdir, "utils.py")
+            shutil.copyfile(utils_path, tmp_utils)
+
+            added_prompt = DEFAULT_PROMPT + "\n\nAdditional Instructions:\n- Normalize 5L to 5 LPA."
+            self.assertTrue(sync_prompt_to_utils_file(added_prompt, target_path=tmp_utils))
+            with open(tmp_utils, "r", encoding="utf-8") as f:
+                txt_added = f.read()
+            self.assertIn("Normalize 5L to 5 LPA.", txt_added)
+            self.assertIn("DEFAULT_PROMPT =", txt_added)
+
+            # Revert back to DEFAULT_PROMPT -> removes added line from PROMPT
+            self.assertTrue(sync_prompt_to_utils_file(DEFAULT_PROMPT, target_path=tmp_utils))
+            with open(tmp_utils, "r", encoding="utf-8") as f:
+                txt_reverted = f.read()
+            self.assertNotIn("Normalize 5L to 5 LPA.", txt_reverted)
 
 
 

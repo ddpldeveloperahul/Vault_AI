@@ -16,6 +16,8 @@ DEFAULT_AI = {
     "dedupe": True,
     "dedupeDays": 30,
     "extraInstructions": "",
+    "customPrompt": "",
+    "promptHistory": [],
 }
 
 DEFAULT_RULES = {
@@ -51,7 +53,99 @@ DEFAULT_COLUMNS = [
     {"key": "created_at", "label": "Date", "required": False, "enabled": True},
 ]
 
+# >>> ACTIVE_PROMPT_START
 PROMPT = """You are an expert AI reading ONE screenshot of a job post (from WhatsApp, Telegram, Instagram, or LinkedIn).
+
+Task:
+1. Transcribe ALL readable text and characters from the image into "raw_text", exactly as written word-for-word.
+2. From "raw_text" ONLY, extract the job post into structured JSON with these exact fields:
+{
+  "source_app": "WhatsApp" | "LinkedIn" | "Telegram" | "Instagram" | "Other",
+  "raw_text": "all transcribed text...",
+  "title": "exact job title or null (CRITICAL: If the post is hiring for MULTIPLE roles/positions e.g. 'Backend Dev' and 'Mobile App Dev', extract and join ALL of them with a comma e.g. 'Backend Dev, Mobile App Dev')",
+  "sector": "industry, business sector, or domain or null",
+  "company": "company or hiring agency name or null",
+  "location": "city / state / region or null (CRITICAL: Check headers, body text, and hashtags thoroughly. E.g. '#GurgaonJobs' -> location is 'Gurgaon', '#NoidaJobs' -> 'Noida', '#BangaloreJobs' -> 'Bangalore', '#DelhiJobs' -> 'Delhi', etc. Never output the literal string 'null' - use JSON null)",
+  "country": "country name e.g. India, UAE, Saudi Arabia, USA or null. (If salary uses ₹, INR, Lakhs, LPA, CTC, or if the city is in India, country MUST be 'India'. Never output the literal string 'null')",
+  "exp_min": float number of years (freshers = 0.0) or null,
+  "exp_max": float number of years or null,
+  "salary": "salary or CTC as written in the post or null",
+  "qualification": "education, degree, diploma or certifications required or null",
+  "other_details": "brief summary of duties, responsibilities, and perks or null",
+  "work_mode": "Remote" | "Hybrid" | "Onsite" | null,
+  "apply_contact": "phone number, email address, or apply url or null",
+  "confidence": float between 0.50 and 0.99,
+  "evidence": {
+    "title": "exact words from image used",
+    "company": "exact words from image used",
+    "location": "exact words from image used",
+    "exp": "exact words from image used",
+    "salary": "exact words from image used",
+    "apply_contact": "exact words from image used",
+    "sector": "exact words from image used",
+    "qualification": "exact words from image used",
+    "details": "exact words from image used"
+  }
+}
+
+Rules:
+- Never guess or invent missing values. If a field is blurred, ambiguous, or not stated, set it to JSON null (never string 'null', 'None', or 'n/a').
+- Multiple Job Roles / Positions: If the post or graphic is hiring for 2 or more positions (e.g. multiple job banners like 'Backend Dev' and 'Mboile App Dev', or 'Hiring: Role 1, Role 2', or '(2 Positions)'), you MUST include ALL of the job titles joined by comma and space in 'title' e.g. 'Backend Dev, Mobile App Dev'. Fix obvious OCR typos in role names (e.g. 'Mboile' -> 'Mobile').
+- For 'work_mode': If text mentions 'Work From Home' or 'WFH', set work_mode to 'Remote'.
+- For each non-null field, include the exact substring found in "evidence".
+- Output ONLY valid raw JSON without any markdown formatting or code fences.
+
+Additional Instructions:
+- If salary is written in shorthand like "5L", "8-12L", or "15L p.a.", normalize it clearly as "5 LPA", "8–12 LPA", etc.
+- If salary says "Best in industry", "As per norms", or "Negotiable", still extract that exact phrase into "salary" instead of leaving it null.
+- If salary is in AED, SAR, USD ($), or EUR (€) and no Indian city is mentioned, make sure "country" is set appropriately (e.g. "UAE", "Saudi Arabia", "USA") and never "India"."""
+# <<< ACTIVE_PROMPT_END
+
+# Immutable built-in default prompt (never overwritten by frontend edits)
+DEFAULT_PROMPT = """You are an expert AI reading ONE screenshot of a job post (from WhatsApp, Telegram, Instagram, or LinkedIn).
+
+Task:
+1. Transcribe ALL readable text and characters from the image into "raw_text", exactly as written word-for-word.
+2. From "raw_text" ONLY, extract the job post into structured JSON with these exact fields:
+{
+  "source_app": "WhatsApp" | "LinkedIn" | "Telegram" | "Instagram" | "Other",
+  "raw_text": "all transcribed text...",
+  "title": "exact job title or null (CRITICAL: If the post is hiring for MULTIPLE roles/positions e.g. 'Backend Dev' and 'Mobile App Dev', extract and join ALL of them with a comma e.g. 'Backend Dev, Mobile App Dev')",
+  "sector": "industry, business sector, or domain or null",
+  "company": "company or hiring agency name or null",
+  "location": "city / state / region or null (CRITICAL: Check headers, body text, and hashtags thoroughly. E.g. '#GurgaonJobs' -> location is 'Gurgaon', '#NoidaJobs' -> 'Noida', '#BangaloreJobs' -> 'Bangalore', '#DelhiJobs' -> 'Delhi', etc. Never output the literal string 'null' - use JSON null)",
+  "country": "country name e.g. India, UAE, Saudi Arabia, USA or null. (If salary uses ₹, INR, Lakhs, LPA, CTC, or if the city is in India, country MUST be 'India'. Never output the literal string 'null')",
+  "exp_min": float number of years (freshers = 0.0) or null,
+  "exp_max": float number of years or null,
+  "salary": "salary or CTC as written in the post or null",
+  "qualification": "education, degree, diploma or certifications required or null",
+  "other_details": "brief summary of duties, responsibilities, and perks or null",
+  "work_mode": "Remote" | "Hybrid" | "Onsite" | null,
+  "apply_contact": "phone number, email address, or apply url or null",
+  "confidence": float between 0.50 and 0.99,
+  "evidence": {
+    "title": "exact words from image used",
+    "company": "exact words from image used",
+    "location": "exact words from image used",
+    "exp": "exact words from image used",
+    "salary": "exact words from image used",
+    "apply_contact": "exact words from image used",
+    "sector": "exact words from image used",
+    "qualification": "exact words from image used",
+    "details": "exact words from image used"
+  }
+}
+
+Rules:
+- Never guess or invent missing values. If a field is blurred, ambiguous, or not stated, set it to JSON null (never string 'null', 'None', or 'n/a').
+- Multiple Job Roles / Positions: If the post or graphic is hiring for 2 or more positions (e.g. multiple job banners like 'Backend Dev' and 'Mboile App Dev', or 'Hiring: Role 1, Role 2', or '(2 Positions)'), you MUST include ALL of the job titles joined by comma and space in 'title' e.g. 'Backend Dev, Mobile App Dev'. Fix obvious OCR typos in role names (e.g. 'Mboile' -> 'Mobile').
+- For 'work_mode': If text mentions 'Work From Home' or 'WFH', set work_mode to 'Remote'.
+- For each non-null field, include the exact substring found in "evidence".
+- Output ONLY valid raw JSON without any markdown formatting or code fences."""
+# <<< ACTIVE_PROMPT_END
+
+# Immutable built-in default prompt (never overwritten by frontend edits)
+DEFAULT_PROMPT = """You are an expert AI reading ONE screenshot of a job post (from WhatsApp, Telegram, Instagram, or LinkedIn).
 
 Task:
 1. Transcribe ALL readable text and characters from the image into "raw_text", exactly as written word-for-word.
@@ -104,7 +198,74 @@ def set_setting(key, value):
 
 
 def get_ai_settings():
-    return get_setting("ai", DEFAULT_AI)
+    val = get_setting("ai", DEFAULT_AI)
+    if isinstance(val, dict):
+        merged = dict(DEFAULT_AI)
+        merged.update(val)
+        return merged
+    return dict(DEFAULT_AI)
+
+
+def get_active_prompt(ai_settings=None):
+    """Returns custom prompt from AI settings if configured, otherwise the built-in DEFAULT_PROMPT."""
+    if ai_settings is None:
+        ai_settings = get_ai_settings()
+    custom = str(ai_settings.get("customPrompt") or "").strip()
+    return custom if custom else DEFAULT_PROMPT
+
+
+def build_full_extraction_prompt(extra_instructions="", ai_settings=None):
+    """Combines active base prompt (custom or built-in) with optional additional instructions."""
+    base = get_active_prompt(ai_settings)
+    extra = str(extra_instructions or "").strip()
+    if extra:
+        return f"{base}\n\nAdditional Instructions:\n{extra}"
+    return base
+
+
+def sync_prompt_to_utils_file(full_prompt, target_path=None):
+    """
+    Synchronizes the active PROMPT in myapp/utils.py with frontend prompt updates
+    while keeping DEFAULT_PROMPT immutable as the built-in fallback.
+    """
+    import sys
+    if target_path is None and any(arg == "test" or arg.endswith("pytest") for arg in sys.argv):
+        return False
+
+    path = target_path or os.path.abspath(__file__)
+    if not os.path.exists(path):
+        return False
+
+    start_marker = "# >>> ACTIVE_PROMPT_START"
+    end_marker = "# <<< ACTIVE_PROMPT_END"
+
+    with open(path, "r", encoding="utf-8") as f:
+        src = f.read()
+
+    if start_marker not in src or end_marker not in src:
+        return False
+
+    clean_prompt = str(full_prompt or "").strip() or DEFAULT_PROMPT
+    safe_prompt = clean_prompt.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    replacement_block = f'{start_marker}\nPROMPT = """{safe_prompt}"""\n{end_marker}'
+
+    pattern = re.compile(
+        re.escape(start_marker) + r".*?" + re.escape(end_marker),
+        flags=re.DOTALL,
+    )
+    new_src, count = pattern.subn(lambda _m: replacement_block, src, count=1)
+    if count != 1:
+        return False
+
+    compile(new_src, path, "exec")
+
+    if new_src != src:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new_src)
+
+    if target_path is None:
+        globals()["PROMPT"] = clean_prompt
+    return True
 
 
 def enrich_vault_rules(rules):
@@ -681,9 +842,7 @@ def extract_with_gemini(image_path, extra_instructions=""):
     model = genai.GenerativeModel("gemini-2.5-flash")
 
     img = Image.open(image_path)
-    full_prompt = PROMPT
-    if extra_instructions:
-        full_prompt += f"\n\nAdditional Instructions:\n{extra_instructions}"
+    full_prompt = build_full_extraction_prompt(extra_instructions)
 
     response = model.generate_content([full_prompt, img])
     content = response.text.strip()
@@ -755,9 +914,7 @@ def extract_with_openai(image_path, extra_instructions=""):
     ext = os.path.splitext(image_path)[1].lower()
     mime = "image/png" if ext == ".png" else "image/webp" if ext == ".webp" else "image/jpeg"
 
-    full_prompt = PROMPT
-    if extra_instructions:
-        full_prompt += f"\n\nAdditional Instructions:\n{extra_instructions}"
+    full_prompt = build_full_extraction_prompt(extra_instructions)
 
     model_name = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
