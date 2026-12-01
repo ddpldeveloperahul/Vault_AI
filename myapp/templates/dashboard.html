@@ -3604,7 +3604,7 @@
       </div>
       <div class="panel-h" style="padding:12px 20px;border-top:1px solid var(--border);background:var(--bg-sub);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <button class="btn sm" id="closeSocialFooterBtn">Close</button>
-        <div style="display:flex;gap:10px;align-items:center;">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
           <button class="btn" id="downloadTemplateBtn" disabled>⬇ Download Template</button>
           <button class="btn primary" id="copySocialBtn" style="background:#2563eb;border-color:#2563eb;color:#fff;">📋 Copy for LinkedIn</button>
         </div>
@@ -3623,6 +3623,7 @@
       let lastLayout = '';
       let lastHuman = '';
       let customPromptText = '';
+      let exportRatio = '2:3';
       let logoDataUrl = '';
       try { logoDataUrl = localStorage.getItem('jv_social_logo') || ''; } catch (e) { }
 
@@ -3693,74 +3694,228 @@
 
       function getTemplateModel() {
         const t = (data && data.template) || {};
+        const v = t.variation || {};
         return {
-          design_name: t.design_name || 'AI Custom Design',
-          human_style: t.human_style || 'team_collab',
-          use_bg_image: Boolean(t.use_bg_image),
-          bg_style: t.bg_style || 'abstract_waves',
+          company_name: t.company_name || t.company || jobMeta.company || 'Company',
+          company_tagline: t.company_tagline || '',
+          job_title: t.job_title || t.headline || jobMeta.title || 'Open Position',
+          industry: t.industry || 'Corporate & Technology',
+          location: t.location || 'Not Disclosed',
+          experience: t.experience || 'Not Disclosed',
+          compensation: t.compensation || 'Not Disclosed',
+          job_id: t.job_id || `JV-${jobId}`,
+          job_summary: t.job_summary || (data && data.summary) || '',
+          responsibilities: Array.isArray(t.responsibilities) ? t.responsibilities : [],
+          application_url: t.application_url || '',
+          company_website: t.company_website || '',
+          disclaimer: t.disclaimer || '',
+          cta_text: t.cta_text || 'APPLY NOW',
+          variation: {
+            gold_shade: v.gold_shade || '#EAB308',
+            bg_pattern: v.bg_pattern || 'clean',
+            font_pair: v.font_pair || 'classic_sans',
+            icon_style: v.icon_style || 'outline'
+          },
           image_url: t.image_url || '',
-          template_html: t.template_html || '',
-          headline: t.headline || jobMeta.title || 'Hiring Now',
-          company: t.company || jobMeta.company || 'Company'
+          design_name: t.design_name || 'Reference Gravitas Executive',
+          headline: t.job_title || t.headline || jobMeta.title || 'Open Position',
+          company: t.company_name || t.company || jobMeta.company || 'Company'
         };
       }
 
-      function sanitizePosterHtml(rawHtml) {
-        return String(rawHtml || '')
-          .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-          .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
-          .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-          .replace(/javascript:/gi, '');
-      }
-
-      function getHumanPhotoHtml(style) {
-        const map = {
-          indian_exec: '/media/poster_humans/indian_exec.jpg',
-          team_collab: '/media/poster_humans/team_collab.jpg',
-          woman_portrait: '/media/poster_humans/woman_portrait.jpg',
-          tech_pro: '/media/poster_humans/tech_pro.jpg',
-          creative_lead: '/media/poster_humans/creative_lead.jpg'
-        };
-        const src = map[style] || map.indian_exec;
-        return `<img src="${src}" alt="Team" style="width:100%;height:100%;object-fit:cover;object-position:top center;display:block;" crossorigin="anonymous">`;
-      }
-
-      function buildPosterHtml(tpl, isFullPreview) {
+      function buildPosterHtml(tpl, isFullPreview, ratioOverride) {
+        const ratio = ratioOverride || exportRatio || '2:3';
         const cardId = isFullPreview ? 'socialPosterFullCard' : 'socialPosterCard';
-        const logoHtml = logoDataUrl
-          ? `<div class="jv-logo-slot" data-logo-trigger="1" style="border:1px solid rgba(255,255,255,0.5);padding:5px 8px;background:rgba(255,255,255,0.96);border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,0.18);" title="Click to change logo"><img src="${logoDataUrl}" alt="Logo" style="max-width:96px;max-height:40px;object-fit:contain;display:block;"></div>`
-          : `<div class="jv-logo-slot" data-logo-trigger="1" style="background:rgba(255,255,255,0.92);border-radius:8px;" title="Click to upload company logo"><span>🖼️</span><span>Logo</span></div>`;
 
         if (tpl.image_url) {
+          const customLogoOverlay = logoDataUrl
+            ? `<div data-logo-trigger="1" style="position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:2;background:#FBF7EE;padding:4px 12px;border-radius:8px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.08);" title="Click to change logo"><img src="${logoDataUrl}" alt="Logo" style="max-width:170px;max-height:48px;object-fit:contain;display:block;"></div>`
+            : '';
           return `
-            <div class="jv-poster-card" id="${cardId}" style="min-height:auto;background:#0f172a;position:relative;overflow:hidden;cursor:${isFullPreview ? 'default' : 'pointer'};">
-              <img src="${esc(tpl.image_url)}" alt="${esc(tpl.headline)}" style="width:100%;height:auto;display:block;" crossorigin="anonymous">
-              <div style="position:absolute;top:14px;right:14px;z-index:2;">
-                ${logoHtml}
-              </div>
+            <div class="jv-poster-card" id="${cardId}" style="min-height:auto;background:#FBF7EE;position:relative;overflow:hidden;cursor:${isFullPreview ? 'default' : 'pointer'};">
+              <img src="${esc(tpl.image_url)}" alt="${esc(tpl.job_title)}" style="width:100%;height:auto;display:block;" crossorigin="anonymous">
+              ${customLogoOverlay}
             </div>
           `;
         }
 
-        const humanHtml = getHumanPhotoHtml(tpl.human_style);
-        let safeHtml = sanitizePosterHtml(tpl.template_html)
-          .replace(/<img\b[^>]*src\s*=\s*["']?\{\{COMPANY_LOGO\}\}["']?[^>]*>/gi, logoHtml)
-          .replace(/<img\b[^>]*src\s*=\s*["']?\{\{HERO_HUMAN\}\}["']?[^>]*>/gi, humanHtml)
-          .replace(/\{\{COMPANY_LOGO\}\}/g, logoHtml)
-          .replace(/\{\{HERO_HUMAN\}\}/g, humanHtml);
+        const gold = tpl.variation.gold_shade || '#D49B27';
+        const goldGrad = `linear-gradient(180deg, #F7D774 0%, ${gold} 55%, #C48A1A 100%)`;
+        const navy = '#0B2240';
+        const navyDeep = '#071B36';
+        const cream = '#FBF7EE';
 
-        const bgImgUrl = tpl.bg_style === 'office_blur'
-          ? '/media/poster_bgs/office_blur.jpg'
-          : '/media/poster_bgs/abstract_waves.jpg';
-        const bgLayer = tpl.use_bg_image
-          ? `<img src="${bgImgUrl}" alt="" crossorigin="anonymous" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.20;pointer-events:none;z-index:0;">`
+        const patternCss = tpl.variation.bg_pattern === 'dots'
+          ? 'background-image:radial-gradient(rgba(11,34,64,0.05) 1px, transparent 1px);background-size:14px 14px;'
+          : tpl.variation.bg_pattern === 'grid'
+          ? 'background-image:linear-gradient(rgba(11,34,64,0.03) 1px, transparent 1px),linear-gradient(90deg,rgba(11,34,64,0.03) 1px, transparent 1px);background-size:18px 18px;'
           : '';
 
+        const titleFont = tpl.variation.font_pair === 'editorial_serif'
+          ? 'Georgia,"Times New Roman",serif'
+          : '"Bricolage Grotesque","Instrument Sans",system-ui,sans-serif';
+
+        const tLen = (tpl.job_title || '').length;
+        const titleSize = ratio === 'landscape'
+          ? (tLen > 34 ? '1.08rem' : tLen > 22 ? '1.25rem' : '1.42rem')
+          : (tLen > 38 ? '1.15rem' : tLen > 26 ? '1.34rem' : tLen > 16 ? '1.56rem' : '1.78rem');
+
+        // Section A: Company Branding (Official Gravitas Edge logo by default, or user's uploaded logo)
+        const activeLogo = logoDataUrl || '/media/poster_logos/gravitas_edge_logo.jpg';
+        const brandingHtml = `<div data-logo-trigger="1" style="cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;" title="Click to upload/change logo">
+               <img src="${activeLogo}" alt="${esc(tpl.company_name)}" crossorigin="anonymous" style="max-width:215px;max-height:66px;object-fit:contain;display:block;mix-blend-mode:multiply;">
+             </div>`;
+        const taglineHtml = '';
+
+        // Icons matching reference image (building, pin, briefcase, stacked coins, globe)
+        const iconFill = tpl.variation.icon_style === 'duotone' ? `${gold}30` : 'none';
+        const buildingIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="${iconFill}" stroke="${gold}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="12" height="20" rx="1"/><path d="M16 10h4v12h-4"/><path d="M8 6h1M11 6h1M8 10h1M11 10h1M8 14h1M11 14h1M8 18h1M11 18h1"/></svg>`;
+        const locIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="${iconFill}" stroke="${gold}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`;
+        const expIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="${iconFill}" stroke="${gold}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>`;
+        const compIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="${iconFill}" stroke="${gold}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="9" cy="9" rx="5" ry="2.2"/><path d="M4 9v6c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V9"/><path d="M4 12c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2"/><ellipse cx="16" cy="13" rx="4.5" ry="2"/><path d="M11.5 13v5c0 1.1 2 2 4.5 2s4.5-.9 4.5-2v-5"/></svg>`;
+        const globeIcon = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>`;
+
+        // Section H: Metallic Gold CTA Button with circle > arrow
+        const ctaInner = `<span>${esc(tpl.cta_text)}</span><span style="width:18px;height:18px;border-radius:50%;border:1.5px solid ${navyDeep};display:inline-flex;align-items:center;justify-content:center;font-size:0.72rem;line-height:1;">›</span>`;
+        const ctaStyle = `display:inline-flex;align-items:center;gap:10px;padding:8px 20px 8px 24px;border-radius:999px;background:${goldGrad};color:${navyDeep};font-size:0.78rem;font-weight:800;letter-spacing:0.03em;text-decoration:none;box-shadow:0 4px 12px rgba(196,138,26,0.35);border:1px solid #b88318;`;
+        const appUrl = (tpl.application_url || '').trim();
+        const isHttpOrMail = /^https?:\/\//i.test(appUrl) || /^mailto:/i.test(appUrl) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(appUrl);
+        const hrefAttr = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(appUrl) ? `mailto:${appUrl}` : appUrl;
+        const ctaEl = isHttpOrMail
+          ? `<a href="${esc(hrefAttr)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="${ctaStyle}">${ctaInner}</a>`
+          : `<span style="${ctaStyle}">${ctaInner}</span>`;
+
+        const minH = ratio === 'landscape' ? '260px' : ratio === '4:5' ? (isFullPreview ? '540px' : '455px') : (isFullPreview ? '630px' : '525px');
+
+        // Section I: Curved Navy & Gold Wave Footer SVG
+        const footerSite = tpl.company_website || 'gravitasedgeconsulting.com';
+        const footerDisc = tpl.disclaimer || 'Not the hiring employer.';
+        const footerWave = `
+          <div style="position:relative;margin-top:auto;">
+            <svg viewBox="0 0 400 30" preserveAspectRatio="none" style="display:block;width:100%;height:24px;margin-bottom:-1px;">
+              <path d="M0,10 Q95,28 215,24 T400,2 L400,30 L0,30 Z" fill="${gold}"/>
+              <path d="M0,14 Q100,30 220,26 T400,7 L400,30 L0,30 Z" fill="${navyDeep}"/>
+            </svg>
+            <div style="background:${navyDeep};color:#ffffff;padding:6px 16px 12px;display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.64rem;">
+              <span style="display:inline-flex;align-items:center;gap:6px;font-weight:500;">${globeIcon}<span>${esc(footerSite)}</span></span>
+              <span style="opacity:0.45;">|</span>
+              <span style="font-style:italic;color:#e2e8f0;font-size:0.6rem;">${esc(footerDisc)}</span>
+            </div>
+          </div>`;
+
+        if (ratio === 'landscape') {
+          return `
+            <div class="jv-poster-card" id="${cardId}" style="min-height:${minH};background:${cream};${patternCss}color:${navy};border:1px solid #e5dfd3;cursor:${isFullPreview ? 'default' : 'pointer'};display:flex;flex-direction:column;justify-content:space-between;">
+              <div style="padding:14px 18px 8px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                ${brandingHtml}
+                <span style="padding:4px 14px;border-radius:999px;background:${goldGrad};color:${navyDeep};font-size:0.58rem;font-weight:800;letter-spacing:0.08em;">CURATED CAREER OPPORTUNITY</span>
+              </div>
+              <div style="padding:4px 18px 10px;display:grid;grid-template-columns:1.15fr 1fr;gap:14px;align-items:center;flex:1;">
+                <div>
+                  <div style="font-family:${titleFont};font-size:${titleSize};font-weight:800;color:${navy};line-height:1.12;">${esc(tpl.job_title)}</div>
+                  <div style="display:inline-flex;align-items:center;gap:7px;margin:5px 0 8px;">${buildingIcon}<span style="width:1px;height:14px;background:${gold};"></span><span style="font-size:0.7rem;font-weight:700;color:${navy};">${esc(tpl.industry)}</span></div>
+                  <p style="font-size:0.62rem;line-height:1.42;color:${navy};margin:0;border-left:3px solid ${gold};padding-left:9px;text-align:left;">${esc(tpl.job_summary)}</p>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px;align-items:center;">
+                  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%;background:rgba(255,255,255,0.65);border-top:1px solid rgba(11,34,64,0.08);border-bottom:1px solid rgba(11,34,64,0.08);padding:8px 6px;text-align:center;">
+                    <div><div style="display:flex;justify-content:center;">${locIcon}</div><div style="font-size:0.52rem;font-weight:700;color:${navy};margin-top:2px;">Location</div><div style="font-size:0.58rem;font-weight:800;color:${navy};">${esc(tpl.location)}</div></div>
+                    <div style="border-left:1px solid rgba(212,155,39,0.5);border-right:1px solid rgba(212,155,39,0.5);padding:0 3px;"><div style="display:flex;justify-content:center;">${expIcon}</div><div style="font-size:0.52rem;font-weight:700;color:${navy};margin-top:2px;">Experience</div><div style="font-size:0.58rem;font-weight:800;color:${navy};">${esc(tpl.experience)}</div></div>
+                    <div><div style="display:flex;justify-content:center;">${compIcon}</div><div style="font-size:0.52rem;font-weight:700;color:${navy};margin-top:2px;">Compensation</div><div style="font-size:0.58rem;font-weight:800;color:${navy};">${esc(tpl.compensation)}</div></div>
+                  </div>
+                  <div style="font-size:0.6rem;font-weight:800;color:${navy};">Job ID: ${esc(tpl.job_id)}</div>
+                  ${ctaEl}
+                </div>
+              </div>
+              ${footerWave}
+            </div>
+          `;
+        }
+
         return `
-          <div class="jv-poster-card" id="${cardId}" style="${isFullPreview ? 'min-height:580px;cursor:default;' : ''}">
-            ${bgLayer}
-            <div style="position:relative;z-index:1;flex:1;display:flex;flex-direction:column;">
-              ${safeHtml}
+          <div class="jv-poster-card" id="${cardId}" style="min-height:${minH};background:${cream};${patternCss}color:${navy};border:1px solid #e5dfd3;cursor:${isFullPreview ? 'default' : 'pointer'};display:flex;flex-direction:column;justify-content:space-between;text-align:center;">
+            <!-- Section A: Company Branding -->
+            <div style="padding:16px 20px 6px;display:flex;flex-direction:column;align-items:center;">
+              ${brandingHtml}
+              ${taglineHtml}
+            </div>
+
+            <!-- Section B: Opportunity Label -->
+            <div style="padding:4px 20px;">
+              <span style="display:inline-block;padding:5px 20px;border-radius:999px;background:${goldGrad};color:${navyDeep};font-size:0.6rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;box-shadow:0 2px 8px rgba(196,138,26,0.22);">CURATED CAREER OPPORTUNITY</span>
+            </div>
+
+            <!-- Section C & D: Main Job Title + Building Icon | Industry -->
+            <div style="padding:6px 18px 6px;">
+              <div style="font-family:${titleFont};font-size:${titleSize};font-weight:800;color:${navy};line-height:1.12;word-wrap:break-word;">${esc(tpl.job_title)}</div>
+              <div style="display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:7px;">
+                ${buildingIcon}
+                <span style="width:1px;height:15px;background:${gold};opacity:0.85;"></span>
+                <span style="font-size:0.74rem;font-weight:700;color:${navy};">${esc(tpl.industry)}</span>
+              </div>
+            </div>
+
+            <!-- Section E: Three Information Columns -->
+            <div style="margin:6px 14px;background:rgba(255,255,255,0.55);border-top:1px solid rgba(11,34,64,0.06);border-bottom:1px solid rgba(11,34,64,0.06);padding:10px 4px;display:grid;grid-template-columns:repeat(3,1fr);align-items:start;">
+              <div style="padding:0 6px;">
+                <div style="display:flex;justify-content:center;margin-bottom:4px;">${locIcon}</div>
+                <div style="font-size:0.58rem;font-weight:700;color:${navy};">Location</div>
+                <div style="font-size:0.62rem;font-weight:800;color:${navy};margin-top:1px;line-height:1.25;word-break:break-word;">${esc(tpl.location)}</div>
+              </div>
+              <div style="padding:0 6px;border-left:1px solid rgba(212,155,39,0.55);border-right:1px solid rgba(212,155,39,0.55);">
+                <div style="display:flex;justify-content:center;margin-bottom:4px;">${expIcon}</div>
+                <div style="font-size:0.58rem;font-weight:700;color:${navy};">Experience</div>
+                <div style="font-size:0.62rem;font-weight:800;color:${navy};margin-top:1px;line-height:1.25;word-break:break-word;">${esc(tpl.experience)}</div>
+              </div>
+              <div style="padding:0 6px;">
+                <div style="display:flex;justify-content:center;margin-bottom:4px;">${compIcon}</div>
+                <div style="font-size:0.58rem;font-weight:700;color:${navy};">Compensation</div>
+                <div style="font-size:0.62rem;font-weight:800;color:${navy};margin-top:1px;line-height:1.25;word-break:break-word;">${esc(tpl.compensation)}</div>
+              </div>
+            </div>
+
+            <!-- Section F: Job ID Divider with Gold Lines -->
+            <div style="padding:4px 24px;display:flex;align-items:center;gap:10px;">
+              <div style="flex:1;height:1.5px;background:${gold};opacity:0.75;"></div>
+              <span style="font-size:0.66rem;font-weight:800;color:${navy};">Job ID: ${esc(tpl.job_id)}</span>
+              <div style="flex:1;height:1.5px;background:${gold};opacity:0.75;"></div>
+            </div>
+
+            <!-- Section G: Job Description with Left Gold Vertical Bar -->
+            <div style="padding:6px 24px 10px;text-align:left;">
+              <p style="font-size:0.63rem;line-height:1.45;color:${navy};margin:0;border-left:3px solid ${gold};padding-left:10px;">${esc(tpl.job_summary)}</p>
+            </div>
+
+            <!-- Section H: CTA Button -->
+            <div style="padding:2px 20px 10px;">
+              ${ctaEl}
+            </div>
+
+            <!-- Section I: Curved Navy & Gold Wave Footer -->
+            ${footerWave}
+          </div>
+          <!-- Field Mapping Card (matching reference bottom section) -->
+          <div style="margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;background:#ffffff;box-shadow:0 4px 12px rgba(11,34,64,0.08);font-family:var(--f-body);">
+            <div style="background:${navyDeep};color:#ffffff;padding:7px 12px;display:flex;align-items:center;gap:7px;font-size:0.72rem;font-weight:700;">
+              <span style="color:${gold};">⚙</span>
+              <span>Field Mapping (Dynamic Content from Website)</span>
+            </div>
+            <div style="padding:8px 10px;">
+              <table style="width:100%;border-collapse:collapse;font-size:0.64rem;color:${navy};">
+                <thead>
+                  <tr style="background:#FAF5EB;text-align:left;">
+                    <th style="padding:5px 8px;border:1px solid #e2e8f0;font-weight:800;">Field on Template</th>
+                    <th style="padding:5px 8px;border:1px solid #e2e8f0;font-weight:800;">Content from Website</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td style="padding:4px 8px;border:1px solid #e2e8f0;font-weight:700;">Opportunity Title</td><td style="padding:4px 8px;border:1px solid #e2e8f0;">${esc(tpl.job_title)}</td></tr>
+                  <tr><td style="padding:4px 8px;border:1px solid #e2e8f0;font-weight:700;">Industry / Sector</td><td style="padding:4px 8px;border:1px solid #e2e8f0;">${esc(tpl.industry)}</td></tr>
+                  <tr><td style="padding:4px 8px;border:1px solid #e2e8f0;font-weight:700;">Location</td><td style="padding:4px 8px;border:1px solid #e2e8f0;">${esc(tpl.location)}</td></tr>
+                  <tr><td style="padding:4px 8px;border:1px solid #e2e8f0;font-weight:700;">Experience</td><td style="padding:4px 8px;border:1px solid #e2e8f0;">${esc(tpl.experience)}</td></tr>
+                  <tr><td style="padding:4px 8px;border:1px solid #e2e8f0;font-weight:700;">Compensation</td><td style="padding:4px 8px;border:1px solid #e2e8f0;">${esc(tpl.compensation)}</td></tr>
+                  <tr><td style="padding:4px 8px;border:1px solid #e2e8f0;font-weight:700;">Job ID</td><td style="padding:4px 8px;border:1px solid #e2e8f0;">${esc(tpl.job_id)}</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         `;
@@ -3789,18 +3944,16 @@
               await new Promise((resolve) => {
                 const lg = new Image();
                 lg.onload = () => {
-                  const maxW = canvas.width * 0.22;
-                  const maxH = canvas.height * 0.10;
+                  const maxW = canvas.width * 0.42;
+                  const maxH = canvas.height * 0.09;
                   const ratio = Math.min(maxW / lg.width, maxH / lg.height, 1);
                   const dw = lg.width * ratio;
                   const dh = lg.height * ratio;
-                  const pad = Math.round(canvas.width * 0.032);
-                  const boxPad = 14;
-                  ctx.fillStyle = 'rgba(255,255,255,0.95)';
-                  ctx.beginPath();
-                  ctx.roundRect(canvas.width - pad - dw - boxPad, pad - boxPad / 2, dw + boxPad * 2, dh + boxPad, 16);
-                  ctx.fill();
-                  ctx.drawImage(lg, canvas.width - pad - dw, pad, dw, dh);
+                  const lx = (canvas.width - dw) / 2;
+                  const ly = Math.round(canvas.height * 0.025);
+                  ctx.fillStyle = '#FBF7EE';
+                  ctx.fillRect(lx - 16, ly - 8, dw + 32, dh + 16);
+                  ctx.drawImage(lg, lx, ly, dw, dh);
                   resolve();
                 };
                 lg.onerror = resolve;
@@ -3810,37 +3963,59 @@
 
             const a = document.createElement('a');
             a.href = canvas.toDataURL('image/png');
-            a.download = `JobVault_${(tpl.design_name || 'Poster').replace(/\s+/g, '_')}_${jobId}.png`;
+            a.download = `JobVault_${(tpl.job_id || jobId)}.png`;
             a.click();
-            toast('Poster downloaded as PNG!');
+            toast('LinkedIn Poster downloaded as PNG!');
             return;
           } catch (e) {
             console.warn('Direct image download fallback:', e);
           }
         }
 
-        const cardEl = modal.querySelector('#socialPosterCard') || document.querySelector('#socialPosterFullCard');
-        if (!cardEl) return;
-
-        if (typeof window.html2canvas === 'function') {
-          try {
-            const canvas = await window.html2canvas(cardEl, {
-              scale: 2.5,
-              useCORS: true,
-              backgroundColor: null,
-              logging: false
-            });
-            const a = document.createElement('a');
-            a.href = canvas.toDataURL('image/png');
-            a.download = `JobVault_${(tpl.design_name || 'Template').replace(/\s+/g, '_')}_${jobId}.png`;
-            a.click();
-            toast('Template downloaded as PNG!');
-            return;
-          } catch (e) {
-            console.warn('html2canvas fallback:', e);
-          }
+        if (typeof window.html2canvas !== 'function') {
+          toast('Export library not loaded yet. Please refresh.', 'bad');
+          return;
         }
-        toast('Unable to export PNG right now. Please try Full Preview or refresh.', 'bad');
+
+        const dims = exportRatio === 'landscape'
+          ? { w: 1200, h: 627, previewW: 600, label: '1200x627' }
+          : exportRatio === '4:5'
+          ? { w: 1080, h: 1350, previewW: 400, label: '1080x1350' }
+          : { w: 1080, h: 1620, previewW: 380, label: '1080x1620' };
+
+        const host = document.createElement('div');
+        host.style.cssText = `position:fixed;left:-9999px;top:0;width:${dims.previewW}px;z-index:-1;`;
+        host.innerHTML = buildPosterHtml(tpl, true, exportRatio);
+        document.body.appendChild(host);
+
+        try {
+          const targetCard = host.querySelector('.jv-poster-card');
+          const scale = dims.w / targetCard.offsetWidth;
+          const rawCanvas = await window.html2canvas(targetCard, {
+            scale,
+            useCORS: true,
+            backgroundColor: '#FAF7F0',
+            logging: false
+          });
+          const out = document.createElement('canvas');
+          out.width = dims.w;
+          out.height = dims.h;
+          const ctx = out.getContext('2d');
+          ctx.fillStyle = '#FAF7F0';
+          ctx.fillRect(0, 0, dims.w, dims.h);
+          ctx.drawImage(rawCanvas, 0, 0, dims.w, dims.h);
+
+          const a = document.createElement('a');
+          a.href = out.toDataURL('image/png');
+          a.download = `JobVault_${(tpl.job_id || jobId)}_${dims.label}.png`;
+          a.click();
+          toast(`LinkedIn Poster downloaded (${dims.label})!`);
+        } catch (e) {
+          console.error('Export failed:', e);
+          toast('Failed to export PNG.', 'bad');
+        } finally {
+          host.remove();
+        }
       }
 
       function openFullPreview() {
