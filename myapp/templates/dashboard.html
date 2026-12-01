@@ -2350,43 +2350,47 @@
       }
       if (path === '/settings') {
         const a = st.settings.ai;
-        const base = (a.customPrompt || '').trim() || PROMPT;
-        const full = base + (a.extraInstructions ? `\n\nAdditional Instructions:\n${a.extraInstructions}` : '');
-        return { ...structuredClone(st.settings), providers: { gemini: { configured: false, model: 'gemini-2.5-flash' }, openai: { configured: false, model: 'gpt-4o-mini' }, mock: { configured: true, model: 'Demo data (no AI key)' } }, vaults: vaultNames(), prompt: full, basePrompt: base, defaultPrompt: PROMPT, isCustomPrompt: Boolean((a.customPrompt || '').trim()), promptHistoryCount: (a.promptHistory || []).length };
+        const full = PROMPT + (a.extraInstructions ? `\n\nAdditional Instructions:\n${a.extraInstructions}` : '');
+        return { ...structuredClone(st.settings), providers: { gemini: { configured: false, model: 'gemini-2.5-flash' }, openai: { configured: false, model: 'gpt-4o-mini' }, mock: { configured: true, model: 'Demo data (no AI key)' } }, vaults: vaultNames(), prompt: full, basePrompt: PROMPT, defaultPrompt: PROMPT, isCustomPrompt: Boolean((a.extraInstructions || '').trim()), isBaseLocked: true, promptHistoryCount: (a.promptHistory || []).length, promptChangeLogs: [...(a.promptChangeLogs || [])].reverse() };
       }
       if (path === '/settings/ai') {
         const a = st.settings.ai;
         if (body.provider && body.provider !== 'mock') return ERR(400, 'This online demo uses sample data. Real AI reading works in the installed version with a Gemini or OpenAI key.');
         if ('threshold' in body) a.threshold = +body.threshold; if ('dedupeDays' in body) { if (!(body.dedupeDays >= 1 && body.dedupeDays <= 365)) return ERR(400, 'Duplicate window must be 1–365 days'); a.dedupeDays = +body.dedupeDays; }
         ['strict', 'dedupe'].forEach(k => { if (k in body) a[k] = !!body[k]; });
-        const prevCustom = String(a.customPrompt || '').trim();
         const prevExtra = String(a.extraInstructions || '').trim();
+        a.customPrompt = '';
         if (!Array.isArray(a.promptHistory)) a.promptHistory = [];
+        if (!Array.isArray(a.promptChangeLogs)) a.promptChangeLogs = [];
+        let reverted = false;
         if (body.revertLatest) {
+          reverted = true;
           if (a.promptHistory.length) {
             const last = a.promptHistory.pop();
-            a.customPrompt = String(last.customPrompt || '').trim();
             a.extraInstructions = String(last.extraInstructions || '').trim();
           } else {
-            a.customPrompt = '';
             a.extraInstructions = '';
           }
         } else {
-          if ('extraInstructions' in body) a.extraInstructions = String(body.extraInstructions || '').trim();
-          if (body.resetPrompt) a.customPrompt = '';
-          else if ('customPrompt' in body) {
-            const cp = String(body.customPrompt || '').trim();
-            a.customPrompt = (!cp || cp === PROMPT.trim()) ? '' : cp;
-          }
-          if (String(a.customPrompt || '').trim() !== prevCustom || String(a.extraInstructions || '').trim() !== prevExtra) {
-            a.promptHistory.push({ customPrompt: prevCustom, extraInstructions: prevExtra });
+          if (body.resetPrompt) a.extraInstructions = 'extraInstructions' in body ? String(body.extraInstructions || '').trim() : '';
+          else if ('extraInstructions' in body) a.extraInstructions = String(body.extraInstructions || '').trim();
+          if (String(a.extraInstructions || '').trim() !== prevExtra) {
+            a.promptHistory.push({ customPrompt: '', extraInstructions: prevExtra });
             if (a.promptHistory.length > 20) a.promptHistory = a.promptHistory.slice(-20);
           }
         }
+        const newExtra = String(a.extraInstructions || '').trim();
+        if (newExtra !== prevExtra) {
+          const prevLines = prevExtra ? prevExtra.split(/\r?\n/).map(x => x.trim()).filter(Boolean) : [];
+          const newLines = newExtra ? newExtra.split(/\r?\n/).map(x => x.trim()).filter(Boolean) : [];
+          const added = newLines.filter(x => !prevLines.includes(x));
+          const removed = prevLines.filter(x => !newLines.includes(x));
+          a.promptChangeLogs.push({ at: new Date().toLocaleString('en-IN'), action: reverted ? 'Removed Latest' : (!newExtra ? 'Reset to Default' : (!prevExtra ? 'Added' : 'Updated')), added, removed });
+          if (a.promptChangeLogs.length > 50) a.promptChangeLogs = a.promptChangeLogs.slice(-50);
+        }
         log('Admin', `AI settings saved · auto-approve at ${a.threshold}%`);
-        const base = (a.customPrompt || '').trim() || PROMPT;
-        const full = base + (a.extraInstructions ? `\n\nAdditional Instructions:\n${a.extraInstructions}` : '');
-        return { ...a, basePrompt: base, defaultPrompt: PROMPT, prompt: full, isCustomPrompt: Boolean((a.customPrompt || '').trim()), promptHistoryCount: a.promptHistory.length };
+        const full = PROMPT + (newExtra ? `\n\nAdditional Instructions:\n${newExtra}` : '');
+        return { ...a, basePrompt: PROMPT, defaultPrompt: PROMPT, prompt: full, isCustomPrompt: Boolean(newExtra), isBaseLocked: true, promptHistoryCount: a.promptHistory.length, promptChangeLogs: [...a.promptChangeLogs].reverse() };
       }
       if (path === '/settings/rules') {
         const r = body; r.tiers = (r.tiers || []).map((t, i, a) => ({ name: String(t.name || '').trim(), below: i === a.length - 1 ? null : t.below === '' || t.below == null ? NaN : Number(t.below) }));
@@ -2918,20 +2922,19 @@
       await loadSettings();
       const s = S.settings || {};
       const ai = s.ai || {};
-      let savedBase = s.basePrompt || s.prompt || '';
-      const defaultPrompt = s.defaultPrompt || savedBase;
+      const defaultPrompt = s.defaultPrompt || s.basePrompt || s.prompt || '';
       let savedExtra = ai.extraInstructions || '';
       let historyCount = Number(s.promptHistoryCount || 0);
-      const isCustom = !!s.isCustomPrompt;
+      let changeLogs = Array.isArray(s.promptChangeLogs) ? s.promptChangeLogs : [];
 
       $('#layer').innerHTML = `
         <div class="scrim" data-close></div>
-        <div class="modal" role="dialog" aria-modal="true" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:95;width:min(760px,calc(100% - 28px));max-height:90vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:var(--shadow);">
+        <div class="modal" role="dialog" aria-modal="true" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:95;width:min(780px,calc(100% - 28px));max-height:92vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:var(--shadow);">
           <div class="row spread" style="align-items:center;margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:12px;">
             <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap;">
               <span style="font-size:1.2rem;">✨</span>
               <h3 style="margin:0;font-size:1.15rem;color:var(--ink);">AI Screenshot Reading Prompt</h3>
-              <span id="pmStatusPill" class="pill ${isCustom ? 'p-info' : 'p-ok'}">${isCustom ? 'Custom Prompt Active' : 'Default Built-in Prompt'}</span>
+              <span id="pmStatusPill" class="pill ${savedExtra ? 'p-info' : 'p-ok'}">${savedExtra ? 'Default + Extra Instructions Active' : 'Default Built-in Prompt'}</span>
             </div>
             <button class="btn sm ghost" data-close aria-label="Close">✕</button>
           </div>
@@ -2939,30 +2942,41 @@
           <form id="promptEditorForm" style="display:flex;flex-direction:column;gap:14px;">
             <div class="banner info" style="margin:0;">
               <b>How Prompt Customization Works</b>
-              <span>Edit the main AI prompt below or add extra instructions underneath. To undo only your most recent change, click <b>Remove Latest Change</b>.</span>
+              <span>Core extraction rules below are locked (read-only). Add or modify custom rules in <b>Additional Instructions</b>, track every addition &amp; deletion in <b>Prompt Change Logs</b>, or click <b>Remove Latest Change</b> to undo step-by-step.</span>
             </div>
 
             <div class="fg">
-              <div class="row spread" style="align-items:center;">
+              <div class="row spread" style="align-items:center;gap:8px;flex-wrap:wrap;">
                 <label for="pmBasePrompt" style="font-weight:600;font-size:.84rem;">Main AI Prompt (Base Instructions &amp; Rules)</label>
-                <span class="muted small mono" id="pmBaseCount">${savedBase.length} chars</span>
+                <div class="row" style="gap:8px;align-items:center;">
+                  <span class="pill p-mute" style="font-size:.7rem;">🔒 Read-Only (Locked)</span>
+                  <span class="muted small mono" id="pmBaseCount">${defaultPrompt.length} chars</span>
+                </div>
               </div>
-              <textarea class="input mono" id="pmBasePrompt" rows="12" style="font-size:.8rem;line-height:1.45;resize:vertical;" required>${esc(savedBase)}</textarea>
-              <span class="hint">Tip: You can modify existing rules or add new extraction rules directly here. Keep the JSON keys (title, company, location, etc.) intact for accurate Excel export.</span>
+              <textarea class="input mono" id="pmBasePrompt" rows="10" readonly aria-readonly="true" title="Core Main AI Prompt is locked and cannot be edited from the frontend" style="font-size:.79rem;line-height:1.45;resize:vertical;background:var(--panel-2);color:var(--muted);cursor:not-allowed;opacity:0.92;">${esc(defaultPrompt)}</textarea>
+              <span class="hint">🔒 Core rules and JSON schema are protected and read-only from frontend so extraction never breaks.</span>
             </div>
 
             <div class="fg">
               <div class="row spread" style="align-items:center;">
-                <label for="pmExtraInstructions" style="font-weight:600;font-size:.84rem;">Additional Instructions (Optional — Appended Automatically)</label>
-                <span class="muted small">Safe quick rules</span>
+                <label for="pmExtraInstructions" style="font-weight:600;font-size:.84rem;">Additional Instructions (Editable — Appended Automatically)</label>
+                <span class="muted small">Add or remove custom rules here</span>
               </div>
               <textarea class="input" id="pmExtraInstructions" rows="3" placeholder="Example: Salaries written as '5L' mean 5 LPA. Treat 'WFH' as Remote. Extract walk-in dates in Other Details." style="font-size:.85rem;line-height:1.45;resize:vertical;">${esc(savedExtra)}</textarea>
-              <span class="hint">Appended to the end of the main prompt automatically without altering the JSON schema above.</span>
+              <span class="hint">Appended to the end of the locked main prompt automatically. Every add/delete change is logged below.</span>
             </div>
 
             <details style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--panel-2);">
               <summary style="cursor:pointer;font-size:.82rem;font-weight:600;color:var(--ink);">Preview full combined prompt sent to AI</summary>
-              <pre class="ocr" id="pmFullPreview" style="max-height:220px;margin-top:8px;font-size:.75rem;"></pre>
+              <pre class="ocr" id="pmFullPreview" style="max-height:200px;margin-top:8px;font-size:.75rem;"></pre>
+            </details>
+
+            <details open style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--panel-2);">
+              <summary style="cursor:pointer;font-size:.82rem;font-weight:600;color:var(--ink);display:flex;align-items:center;justify-content:space-between;">
+                <span>📜 Prompt Change Logs (Added &amp; Removed History)</span>
+                <span class="muted small mono" id="pmLogCount">${changeLogs.length} entr${changeLogs.length === 1 ? 'y' : 'ies'}</span>
+              </summary>
+              <div id="pmChangeLogsList" style="max-height:190px;overflow-y:auto;margin-top:10px;display:flex;flex-direction:column;gap:8px;"></div>
             </details>
 
             <div id="pmNotice" class="auth-notice bad" style="display:none;"></div>
@@ -2970,10 +2984,10 @@
             <div class="row spread" style="margin-top:4px;align-items:center;border-top:1px solid var(--line);padding-top:14px;flex-wrap:wrap;gap:10px;">
               <div class="row" style="gap:8px;flex-wrap:wrap;">
                 <button class="btn sm" id="pmRevertBtn" type="button" title="Remove only the latest prompt change and restore the previous version">↺ Remove Latest Change${historyCount ? ` (${historyCount})` : ''}</button>
-                <button class="btn sm ghost" id="pmResetBtn" type="button" title="Load built-in factory default prompt">Reset to Factory Default</button>
+                <button class="btn sm ghost" id="pmResetBtn" type="button" title="Clear all custom additional instructions">Reset to Factory Default</button>
               </div>
               <div class="row" style="gap:8px;">
-                <button class="btn sm" type="button" data-close>Cancel</button>
+                <button class="btn sm" type="button" data-close>Close</button>
                 <button class="btn primary sm" id="pmSaveBtn" type="submit" style="padding:7px 18px;">Save Prompt</button>
               </div>
             </div>
@@ -2986,30 +3000,50 @@
       const countEl = $('#pmBaseCount');
       const pillEl = $('#pmStatusPill');
       const previewEl = $('#pmFullPreview');
+      const logsListEl = $('#pmChangeLogsList');
+      const logCountEl = $('#pmLogCount');
       const revertBtn = $('#pmRevertBtn');
       const resetBtn = $('#pmResetBtn');
 
-      const cleanPromptInput = (raw) => {
-        let s = String(raw || '').trim();
-        const m = s.match(/^PROMPT\s*=\s*(?:"""|''')([\s\S]*?)(?:"""|''')\s*$/);
-        if (m) s = m[1].trim();
-        return s;
+      const renderChangeLogs = () => {
+        if (logCountEl) {
+          logCountEl.textContent = `${changeLogs.length} entr${changeLogs.length === 1 ? 'y' : 'ies'}`;
+        }
+        if (!logsListEl) return;
+        if (!changeLogs.length) {
+          logsListEl.innerHTML = '<div class="muted small" style="padding:6px 2px;">No prompt changes logged yet. Add instructions above and click <b>Save Prompt</b> to track what was added or removed.</div>';
+          return;
+        }
+        logsListEl.innerHTML = changeLogs.map(entry => {
+          const act = String(entry.action || 'Updated');
+          const pillCls = act.includes('Removed') || act.includes('Reset') ? 'p-warn' : 'p-info';
+          const addedHtml = (entry.added || []).map(line =>
+            `<div class="mono" style="font-size:.73rem;color:#16a34a;padding:2px 6px;background:rgba(22,163,74,0.08);border-radius:4px;word-break:break-word;">+ Added: ${esc(line)}</div>`
+          ).join('');
+          const removedHtml = (entry.removed || []).map(line =>
+            `<div class="mono" style="font-size:.73rem;color:#dc2626;padding:2px 6px;background:rgba(220,38,38,0.08);border-radius:4px;word-break:break-word;">- Removed: ${esc(line)}</div>`
+          ).join('');
+          return `
+            <div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel);display:flex;flex-direction:column;gap:5px;">
+              <div class="row spread" style="align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="pill ${pillCls}" style="font-size:.7rem;">${esc(act)}</span>
+                <span class="muted small mono">${esc(entry.at || '')}</span>
+              </div>
+              ${addedHtml}
+              ${removedHtml}
+            </div>
+          `;
+        }).join('');
       };
 
       const syncMeta = () => {
-        const curBase = cleanPromptInput(baseTa?.value || '');
         const curExtra = (extraTa?.value || '').trim();
-        if (countEl && baseTa) countEl.textContent = `${baseTa.value.length} chars`;
+        if (countEl) countEl.textContent = `${defaultPrompt.length} chars`;
         if (previewEl) {
-          previewEl.textContent = curExtra ? `${curBase}\n\nAdditional Instructions:\n${curExtra}` : curBase;
+          previewEl.textContent = curExtra ? `${defaultPrompt}\n\nAdditional Instructions:\n${curExtra}` : defaultPrompt;
         }
         if (pillEl) {
-          const baseChanged = curBase !== defaultPrompt.trim();
-          const hasExtra = Boolean(curExtra);
-          if (baseChanged) {
-            pillEl.className = 'pill p-info';
-            pillEl.textContent = hasExtra ? 'Custom Prompt + Extra Rules Active' : 'Custom Prompt Active';
-          } else if (hasExtra) {
+          if (curExtra) {
             pillEl.className = 'pill p-info';
             pillEl.textContent = 'Default + Extra Instructions Active';
           } else {
@@ -3018,28 +3052,27 @@
           }
         }
         if (revertBtn) {
-          const hasLocalEdits = curBase !== savedBase.trim() || curExtra !== savedExtra.trim();
-          const hasServerChange = historyCount > 0 || savedBase.trim() !== defaultPrompt.trim() || Boolean(savedExtra.trim());
+          const hasLocalEdits = curExtra !== savedExtra.trim();
+          const hasServerChange = historyCount > 0 || Boolean(savedExtra.trim());
           revertBtn.disabled = !hasLocalEdits && !hasServerChange;
           revertBtn.textContent = `↺ Remove Latest Change${historyCount ? ` (${historyCount})` : ''}`;
         }
       };
 
-      if (baseTa) baseTa.addEventListener('input', syncMeta);
+      if (baseTa) baseTa.value = defaultPrompt;
       if (extraTa) extraTa.addEventListener('input', syncMeta);
       syncMeta();
+      renderChangeLogs();
 
       if (revertBtn) {
         revertBtn.addEventListener('click', async () => {
           const notice = $('#pmNotice');
           if (notice) notice.style.display = 'none';
 
-          const curBase = (baseTa?.value || '').trim();
           const curExtra = (extraTa?.value || '').trim();
-          const hasLocalEdits = curBase !== savedBase.trim() || curExtra !== savedExtra.trim();
+          const hasLocalEdits = curExtra !== savedExtra.trim();
 
           if (hasLocalEdits) {
-            if (baseTa) baseTa.value = savedBase;
             if (extraTa) extraTa.value = savedExtra;
             syncMeta();
             toast('Removed unsaved changes in editor.');
@@ -3053,14 +3086,14 @@
               method: 'PUT',
               body: { revertLatest: true }
             });
-            savedBase = res.basePrompt || defaultPrompt;
             savedExtra = res.extraInstructions || '';
             historyCount = Number(res.promptHistoryCount || 0);
-            if (baseTa) baseTa.value = savedBase;
+            changeLogs = Array.isArray(res.promptChangeLogs) ? res.promptChangeLogs : changeLogs;
             if (extraTa) extraTa.value = savedExtra;
             await loadSettings();
             syncMeta();
-            toast('Latest prompt change removed! Previous prompt restored.');
+            renderChangeLogs();
+            toast('Latest prompt change removed & logged!');
             if (current === 'ai' || current === 'dashboard' || current === 'inbox') {
               render(true);
             }
@@ -3077,10 +3110,9 @@
 
       if (resetBtn) {
         resetBtn.addEventListener('click', () => {
-          if (baseTa) baseTa.value = defaultPrompt;
           if (extraTa) extraTa.value = '';
           syncMeta();
-          toast('Factory default prompt loaded — click Save Prompt to apply.');
+          toast('Cleared additional instructions — click Save Prompt to apply.');
         });
       }
 
@@ -3091,32 +3123,25 @@
           const notice = $('#pmNotice');
           if (notice) notice.style.display = 'none';
 
-          const baseText = cleanPromptInput(baseTa?.value || '');
           const extraText = (extraTa?.value || '').trim();
-          if (!baseText) {
-            if (notice) {
-              notice.textContent = 'Main prompt cannot be empty. Click "Reset to Factory Default" to restore the built-in prompt.';
-              notice.style.display = 'block';
-            }
-            return;
-          }
-
           const saveBtn = $('#pmSaveBtn');
           if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
 
           try {
-            const isDefault = baseText === defaultPrompt.trim();
-            await api('/settings/ai', {
+            const res = await api('/settings/ai', {
               method: 'PUT',
               body: {
-                customPrompt: isDefault ? '' : baseText,
-                resetPrompt: isDefault,
+                resetPrompt: !extraText,
                 extraInstructions: extraText
               }
             });
+            savedExtra = res.extraInstructions || '';
+            historyCount = Number(res.promptHistoryCount || 0);
+            changeLogs = Array.isArray(res.promptChangeLogs) ? res.promptChangeLogs : changeLogs;
             await loadSettings();
-            closeLayer();
-            toast('AI Prompt saved! New screenshots will use this prompt.');
+            syncMeta();
+            renderChangeLogs();
+            toast('AI Prompt saved & logged in Prompt Change Logs!');
             if (current === 'ai' || current === 'dashboard' || current === 'inbox') {
               render(true);
             }
@@ -3846,6 +3871,11 @@
           <input type="file" id="socialLogoInput" accept="image/*" hidden>
           <button class="btn sm" id="uploadLogoBtn" style="background:#fffbeb;border-color:#f59e0b;color:#92400e;font-weight:600;">📤 Upload Logo</button>
           <button class="btn sm ghost" id="clearLogoBtn" hidden title="Remove uploaded logo">✕ Clear Logo</button>
+          <select class="input sm" id="posterRatioSel" title="Poster aspect ratio" style="padding:4px 8px;height:auto;font-size:.78rem;">
+            <option value="2:3" selected>2:3 Portrait</option>
+            <option value="4:5">4:5 Instagram</option>
+            <option value="landscape">16:9 Landscape</option>
+          </select>
           <button class="btn sm ghost" id="regenSocialBtn">🔄 Regenerate</button>
         </div>
       </div>
@@ -3880,6 +3910,14 @@
       const logoInput = modal.querySelector('#socialLogoInput');
       const uploadLogoBtn = modal.querySelector('#uploadLogoBtn');
       const clearLogoBtn = modal.querySelector('#clearLogoBtn');
+      const ratioSel = modal.querySelector('#posterRatioSel');
+
+      if (ratioSel) {
+        ratioSel.onchange = () => {
+          exportRatio = ratioSel.value || '2:3';
+          renderTab();
+        };
+      }
 
       function syncLogoButtons() {
         uploadLogoBtn.textContent = logoDataUrl ? '🖼️ Change Logo' : '📤 Upload Logo';
@@ -3947,6 +3985,7 @@
         const v = t.variation || {};
         return {
           company_name: t.company_name || t.company || jobMeta.company || 'Company',
+          company_logo: t.company_logo || '',
           company_tagline: t.company_tagline || '',
           job_title: t.job_title || t.headline || jobMeta.title || 'Open Position',
           industry: t.industry || 'Corporate & Technology',
@@ -3999,7 +4038,7 @@
           ? 'background-image:radial-gradient(rgba(11,34,64,0.05) 1px, transparent 1px);background-size:14px 14px;'
           : tpl.variation.bg_pattern === 'grid'
           ? 'background-image:linear-gradient(rgba(11,34,64,0.03) 1px, transparent 1px),linear-gradient(90deg,rgba(11,34,64,0.03) 1px, transparent 1px);background-size:18px 18px;'
-          : '';
+          : 'background-image:none;';
 
         const titleFont = tpl.variation.font_pair === 'editorial_serif'
           ? 'Georgia,"Times New Roman",serif'
@@ -4011,9 +4050,9 @@
           : (tLen > 38 ? '1.15rem' : tLen > 26 ? '1.34rem' : tLen > 16 ? '1.56rem' : '1.78rem');
 
         // Section A: Company Branding (Official Gravitas Edge logo by default, or user's uploaded logo)
-        const activeLogo = logoDataUrl || '/media/poster_logos/gravitas_edge_logo.jpg';
+        const activeLogo = logoDataUrl || tpl.company_logo || '/media/poster_logos/gravitas_edge_logo.jpg';
         const brandingHtml = `<div data-logo-trigger="1" style="cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;" title="Click to upload/change logo">
-               <img src="${activeLogo}" alt="${esc(tpl.company_name)}" crossorigin="anonymous" style="max-width:215px;max-height:66px;object-fit:contain;display:block;mix-blend-mode:multiply;">
+               <img src="${esc(activeLogo)}" alt="${esc(tpl.company_name)}" crossorigin="anonymous" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/static/poster_logos/gravitas_edge_logo.jpg';}" style="max-width:220px;max-height:70px;object-fit:contain;display:block;mix-blend-mode:multiply;">
              </div>`;
         const taglineHtml = '';
 
@@ -4244,14 +4283,14 @@
           const rawCanvas = await window.html2canvas(targetCard, {
             scale,
             useCORS: true,
-            backgroundColor: '#FAF7F0',
+            backgroundColor: '#FBF7EE',
             logging: false
           });
           const out = document.createElement('canvas');
           out.width = dims.w;
           out.height = dims.h;
           const ctx = out.getContext('2d');
-          ctx.fillStyle = '#FAF7F0';
+          ctx.fillStyle = '#FBF7EE';
           ctx.fillRect(0, 0, dims.w, dims.h);
           ctx.drawImage(rawCanvas, 0, 0, dims.w, dims.h);
 
@@ -4370,6 +4409,7 @@
         const text = formatPostText(rawVal);
         copyBtn.textContent = activeTab === 'linkedin' ? '📋 Copy for LinkedIn' : '📸 Copy for Instagram';
         const tpl = getTemplateModel();
+        if (ratioSel) ratioSel.hidden = Boolean(tpl.image_url);
 
         bodyEl.innerHTML = `
           <div class="jv-social-grid">

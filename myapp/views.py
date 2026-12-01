@@ -39,9 +39,11 @@ from myapp.serializers import (
 from myapp.utils import (
     DEFAULT_PROMPT,
     PROMPT,
+    append_audit_file_log,
     build_full_extraction_prompt,
     classify_job,
     calculate_fingerprint,
+    compute_prompt_diff,
     generate_job_id,
     get_active_prompt,
     get_expected_job_id_prefix,
@@ -446,8 +448,20 @@ class ScreenshotDetailView(APIView):
         except Screenshot.DoesNotExist:
             return Response({"error": "Screenshot not found"}, status=status.HTTP_404_NOT_FOUND)
 
+        screenshot_name = screenshot.original_name or screenshot.filename or f"Screenshot #{pk}"
+        removed_jobs = list(screenshot.jobs.exclude(status="synced").values_list("title", flat=True))
         screenshot.jobs.exclude(status="synced").delete()
         screenshot.delete()
+        ActivityLog.objects.create(
+            action="SCREENSHOT_DELETED",
+            details=f"Deleted screenshot '{screenshot_name}' (removed {len(removed_jobs)} unsynced job(s)).",
+            ip_address=get_client_ip(request),
+        )
+        append_audit_file_log(
+            "SCREENSHOT_DELETED",
+            f"Deleted screenshot '{screenshot_name}'",
+            removed=[screenshot_name] + [f"Unsynced Job: {t}" for t in removed_jobs if t],
+        )
         return Response({"ok": True})
 
 
@@ -588,7 +602,14 @@ class JobDetailView(APIView):
             job = Job.objects.get(pk=pk)
         except Job.DoesNotExist:
             return Response({"error": "Job not found"}, status=status.HTTP_404_NOT_FOUND)
+        job_label = f"{job.code} {job.title or 'Untitled'}".strip()
         job.delete()
+        ActivityLog.objects.create(
+            action="JOB_DELETED",
+            details=f"Deleted job '{job_label}'",
+            ip_address=get_client_ip(request),
+        )
+        append_audit_file_log("JOB_DELETED", f"Deleted job '{job_label}'", removed=[job_label])
         return Response({"ok": True})
 
 
@@ -783,8 +804,10 @@ class SettingsView(APIView):
                 "prompt": prompt_text,
                 "basePrompt": base_prompt,
                 "defaultPrompt": DEFAULT_PROMPT,
-                "isCustomPrompt": bool(str(ai.get("customPrompt") or "").strip()),
+                "isCustomPrompt": bool(str(ai.get("extraInstructions") or "").strip()),
+                "isBaseLocked": True,
                 "promptHistoryCount": len(ai.get("promptHistory") or []),
+                "promptChangeLogs": list(reversed(ai.get("promptChangeLogs") or [])),
             }
         )
 
@@ -798,8 +821,10 @@ class SettingsAiView(APIView):
             "basePrompt": get_active_prompt(ai),
             "defaultPrompt": DEFAULT_PROMPT,
             "prompt": build_full_extraction_prompt(ai.get("extraInstructions", ""), ai),
-            "isCustomPrompt": bool(str(ai.get("customPrompt") or "").strip()),
+            "isCustomPrompt": bool(str(ai.get("extraInstructions") or "").strip()),
+            "isBaseLocked": True,
             "promptHistoryCount": len(ai.get("promptHistory") or []),
+            "promptChangeLogs": list(reversed(ai.get("promptChangeLogs") or [])),
         }
 
     def get(self, request):
@@ -822,13 +847,21 @@ class SettingsAiView(APIView):
         if "provider" in data:
             ai["provider"] = str(data["provider"])
 
-        prev_custom = str(ai.get("customPrompt") or "").strip()
         prev_extra = str(ai.get("extraInstructions") or "").strip()
+        # Base Main AI Prompt is permanently locked (read-only) to protect core JSON rules
+        ai["customPrompt"] = ""
+        prev_full_prompt = build_full_extraction_prompt(prev_extra, ai)
         history = ai.get("promptHistory")
         if not isinstance(history, list):
             history = []
         else:
             history = list(history)
+
+        change_logs = ai.get("promptChangeLogs")
+        if not isinstance(change_logs, list):
+            change_logs = []
+        else:
+            change_logs = list(change_logs)
 
         prompt_reverted = False
         prompt_changed = False
@@ -836,45 +869,76 @@ class SettingsAiView(APIView):
         if data.get("revertLatest"):
             if history:
                 last_state = history.pop()
-                ai["customPrompt"] = str((last_state or {}).get("customPrompt") or "").strip()
                 ai["extraInstructions"] = str((last_state or {}).get("extraInstructions") or "").strip()
             else:
-                ai["customPrompt"] = ""
                 ai["extraInstructions"] = ""
             ai["promptHistory"] = history
             prompt_reverted = True
         else:
-            if "extraInstructions" in data:
+            if data.get("resetPrompt"):
+                ai["extraInstructions"] = str(data.get("extraInstructions") or "").strip() if "extraInstructions" in data else ""
+            elif "extraInstructions" in data:
                 ai["extraInstructions"] = str(data.get("extraInstructions") or "").strip()
 
-            if data.get("resetPrompt"):
-                ai["customPrompt"] = ""
-            elif "customPrompt" in data:
-                raw_prompt = str(data.get("customPrompt") or "").strip()
-                ai["customPrompt"] = "" if (not raw_prompt or raw_prompt == DEFAULT_PROMPT.strip()) else raw_prompt
-
-            new_custom = str(ai.get("customPrompt") or "").strip()
             new_extra = str(ai.get("extraInstructions") or "").strip()
-            if new_custom != prev_custom or new_extra != prev_extra:
+            if new_extra != prev_extra:
                 history.append({
-                    "customPrompt": prev_custom,
+                    "customPrompt": "",
                     "extraInstructions": prev_extra,
                 })
                 ai["promptHistory"] = history[-20:]
                 prompt_changed = True
 
+        new_full_prompt = build_full_extraction_prompt(ai.get("extraInstructions", ""), ai)
+        added_lines, removed_lines = compute_prompt_diff(prev_full_prompt, new_full_prompt)
+
+        if (prompt_changed or prompt_reverted) and (added_lines or removed_lines):
+            if prompt_reverted:
+                log_action = "Removed Latest"
+            elif not str(ai.get("extraInstructions") or "").strip():
+                log_action = "Reset to Default"
+            elif not prev_extra:
+                log_action = "Added"
+            else:
+                log_action = "Updated"
+
+            change_logs.append({
+                "at": timezone.localtime(timezone.now()).strftime("%d %b %Y, %I:%M %p"),
+                "action": log_action,
+                "added": added_lines,
+                "removed": removed_lines,
+            })
+            ai["promptChangeLogs"] = change_logs[-50:]
+
         set_setting("ai", ai)
         if prompt_changed or prompt_reverted:
-            sync_prompt_to_utils_file(build_full_extraction_prompt(ai.get("extraInstructions", ""), ai))
+            sync_prompt_to_utils_file(new_full_prompt)
+
+        diff_summary_parts = []
+        if added_lines:
+            preview_add = " | ".join(added_lines[:3])
+            if len(added_lines) > 3:
+                preview_add += f" (+{len(added_lines) - 3} more)"
+            diff_summary_parts.append(f"+ Added ({len(added_lines)}): {preview_add}")
+        if removed_lines:
+            preview_rem = " | ".join(removed_lines[:3])
+            if len(removed_lines) > 3:
+                preview_rem += f" (+{len(removed_lines) - 3} more)"
+            diff_summary_parts.append(f"- Removed ({len(removed_lines)}): {preview_rem}")
+        diff_suffix = f" · {' ; '.join(diff_summary_parts)}" if diff_summary_parts else ""
 
         if prompt_reverted:
-            mode_lbl = "custom" if ai.get("customPrompt") else "default"
-            ActivityLog.objects.create(action="Admin", details=f"Latest AI prompt change removed · reverted to {mode_lbl}")
+            mode_lbl = "custom" if ai.get("extraInstructions") else "default"
+            msg = f"Latest AI prompt change removed · reverted to {mode_lbl}{diff_suffix}"
+            ActivityLog.objects.create(action="Admin", details=msg[:500], ip_address=get_client_ip(request))
+            append_audit_file_log("AI_PROMPT_REVERTED", f"Reverted AI prompt to {mode_lbl}", added=added_lines, removed=removed_lines)
         elif prompt_changed:
-            mode_lbl = "custom" if ai.get("customPrompt") else "default"
-            ActivityLog.objects.create(action="Admin", details=f"AI prompt updated ({mode_lbl}) · auto-approve at {ai['threshold']}%")
+            mode_lbl = "custom" if ai.get("extraInstructions") else "default"
+            msg = f"AI prompt updated ({mode_lbl}){diff_suffix}"
+            ActivityLog.objects.create(action="Admin", details=msg[:500], ip_address=get_client_ip(request))
+            append_audit_file_log("AI_PROMPT_UPDATED", f"Updated AI prompt ({mode_lbl})", added=added_lines, removed=removed_lines)
         else:
-            ActivityLog.objects.create(action="Admin", details=f"AI settings saved · auto-approve at {ai['threshold']}%")
+            ActivityLog.objects.create(action="Admin", details=f"AI settings saved · auto-approve at {ai['threshold']}%", ip_address=get_client_ip(request))
 
         return Response(self._ai_response_payload(ai))
 
@@ -1033,6 +1097,7 @@ class VaultsManageView(APIView):
             details=f"Admin added new vault '{name}' ({description}). {moved} jobs re-classified.",
             ip_address=get_client_ip(request),
         )
+        append_audit_file_log("VAULT_CREATED", f"Added vault '{name}'", added=[f"Vault: {name} ({description})"])
 
         vault_defs = get_vault_definitions()
         for v in vault_defs:
@@ -1172,6 +1237,7 @@ class VaultsManageView(APIView):
             details=f"Admin deleted vault '{name}'. {moved} jobs re-classified.",
             ip_address=get_client_ip(request),
         )
+        append_audit_file_log("VAULT_DELETED", f"Deleted vault '{name}'", removed=[f"Vault: {name}"])
 
         vault_defs = get_vault_definitions()
         for v in vault_defs:

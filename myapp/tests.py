@@ -265,6 +265,14 @@ class JobVaultAPITests(APITestCase):
         self.assertIn("instagram", res.data["content"])
         self.assertIn("TechNova Solutions", res.data["content"]["linkedin"])
         self.assertIn("TechNova Solutions", res.data["content"]["instagram"])
+        tpl = res.data["content"]["template"]
+        self.assertEqual(tpl["design_name"], "Reference Gravitas Executive")
+        self.assertIn("gravitas_edge_logo.jpg", tpl["company_logo"])
+
+        from myapp.utils import ensure_poster_logos
+        logos_dir = ensure_poster_logos()
+        self.assertTrue((logos_dir / "gravitas_edge_logo.jpg").is_file())
+        self.assertTrue((logos_dir / "gravitas_reference_poster.jpg").is_file())
 
     def test_forgot_and_reset_password_flow(self):
         # 1. Request forgot password
@@ -409,53 +417,58 @@ class JobVaultAPITests(APITestCase):
     def test_custom_ai_prompt_management(self):
         from myapp.utils import DEFAULT_PROMPT, build_full_extraction_prompt, get_active_prompt
 
-        # 1. Default prompt state
+        # 1. Default prompt state & locked Main AI Prompt
         res_init = self.client.get("/api/settings")
         self.assertEqual(res_init.status_code, status.HTTP_200_OK)
         self.assertEqual(res_init.data["basePrompt"], DEFAULT_PROMPT)
         self.assertEqual(res_init.data["defaultPrompt"], DEFAULT_PROMPT)
+        self.assertTrue(res_init.data["isBaseLocked"])
         self.assertFalse(res_init.data["isCustomPrompt"])
         self.assertEqual(get_active_prompt(), DEFAULT_PROMPT)
 
-        # 2. Save custom prompt + extra instructions (existing + new together)
-        custom_prompt = DEFAULT_PROMPT + "\n- Always highlight walk-in venue details."
+        # 2. Main AI Prompt stays locked even if customPrompt is sent; extraInstructions is saved & logged
         res_put = self.client.put("/api/settings/ai", {
             "threshold": 85,
-            "customPrompt": custom_prompt,
+            "customPrompt": "Attempted overwrite of locked base prompt",
             "extraInstructions": "Treat WFH as Remote."
         }, format="json")
         self.assertEqual(res_put.status_code, status.HTTP_200_OK)
         self.assertTrue(res_put.data["isCustomPrompt"])
+        self.assertTrue(res_put.data["isBaseLocked"])
         self.assertEqual(res_put.data["threshold"], 85)
-        self.assertEqual(res_put.data["basePrompt"], custom_prompt.strip())
+        self.assertEqual(res_put.data["basePrompt"], DEFAULT_PROMPT)
+        self.assertEqual(get_active_prompt(), DEFAULT_PROMPT)
         self.assertIn("Treat WFH as Remote.", res_put.data["prompt"])
-        self.assertIn("Always highlight walk-in venue details.", get_active_prompt())
         self.assertIn("Treat WFH as Remote.", build_full_extraction_prompt("Treat WFH as Remote."))
+        self.assertGreaterEqual(len(res_put.data["promptChangeLogs"]), 1)
+        self.assertEqual(res_put.data["promptChangeLogs"][0]["action"], "Added")
+        self.assertIn("Treat WFH as Remote.", res_put.data["promptChangeLogs"][0]["added"])
 
-        # 3. Verify GET /api/settings reflects saved custom prompt
+        # 3. Verify GET /api/settings reflects saved extraInstructions and change logs
         res_after = self.client.get("/api/settings")
         self.assertEqual(res_after.status_code, status.HTTP_200_OK)
         self.assertTrue(res_after.data["isCustomPrompt"])
-        self.assertEqual(res_after.data["basePrompt"], custom_prompt.strip())
+        self.assertEqual(res_after.data["basePrompt"], DEFAULT_PROMPT)
         self.assertIn("Treat WFH as Remote.", res_after.data["prompt"])
 
-        # 4. Step-by-step revert: add a 2nd custom change, then revert ONLY the latest change
-        custom_prompt_v2 = custom_prompt + "\n- Expand BLR to Bengaluru."
+        # 4. Step-by-step revert: add a 2nd extra rule, then revert ONLY the latest change
         res_v2 = self.client.put("/api/settings/ai", {
-            "customPrompt": custom_prompt_v2,
-            "extraInstructions": "Treat WFH as Remote.\nIgnore courses."
+            "extraInstructions": "Treat WFH as Remote.\nExpand BLR to Bengaluru."
         }, format="json")
         self.assertEqual(res_v2.status_code, status.HTTP_200_OK)
         self.assertEqual(res_v2.data["promptHistoryCount"], 2)
-        self.assertIn("Expand BLR to Bengaluru.", res_v2.data["basePrompt"])
+        self.assertIn("Expand BLR to Bengaluru.", res_v2.data["prompt"])
+        self.assertEqual(res_v2.data["promptChangeLogs"][0]["action"], "Updated")
+        self.assertIn("Expand BLR to Bengaluru.", res_v2.data["promptChangeLogs"][0]["added"])
 
-        # Revert latest change -> removes ONLY v2, keeps v1 intact!
+        # Revert latest change -> removes ONLY v2, keeps v1 intact and logs Removed Latest!
         res_rev1 = self.client.put("/api/settings/ai", {"revertLatest": True}, format="json")
         self.assertEqual(res_rev1.status_code, status.HTTP_200_OK)
         self.assertEqual(res_rev1.data["promptHistoryCount"], 1)
-        self.assertNotIn("Expand BLR to Bengaluru.", res_rev1.data["basePrompt"])
-        self.assertIn("Always highlight walk-in venue details.", res_rev1.data["basePrompt"])
+        self.assertNotIn("Expand BLR to Bengaluru.", res_rev1.data["prompt"])
         self.assertEqual(res_rev1.data["extraInstructions"], "Treat WFH as Remote.")
+        self.assertEqual(res_rev1.data["promptChangeLogs"][0]["action"], "Removed Latest")
+        self.assertIn("Expand BLR to Bengaluru.", res_rev1.data["promptChangeLogs"][0]["removed"])
 
         # Revert again -> returns to default built-in prompt
         res_rev2 = self.client.put("/api/settings/ai", {"revertLatest": True}, format="json")
@@ -465,21 +478,23 @@ class JobVaultAPITests(APITestCase):
         self.assertEqual(res_rev2.data["basePrompt"], DEFAULT_PROMPT)
         self.assertEqual(res_rev2.data["extraInstructions"], "")
 
-        # 5. Reset back to default prompt while keeping extraInstructions
+        # 5. Reset back to default prompt while keeping extraInstructions if explicitly passed
         res_reset = self.client.put("/api/settings/ai", {
             "resetPrompt": True,
             "extraInstructions": "Keep existing extra rule."
         }, format="json")
         self.assertEqual(res_reset.status_code, status.HTTP_200_OK)
-        self.assertFalse(res_reset.data["isCustomPrompt"])
+        self.assertTrue(res_reset.data["isCustomPrompt"])
         self.assertEqual(res_reset.data["basePrompt"], DEFAULT_PROMPT)
         self.assertIn("Keep existing extra rule.", res_reset.data["prompt"])
 
-        # 6. Dashboard HTML renders with AI Prompt button and Remove Latest Change button
+        # 6. Dashboard HTML renders with locked Main AI Prompt (readonly), AI Prompt button, Remove Latest Change, and Change Logs
         res_dash = self.client.get("/dashboard/")
         self.assertEqual(res_dash.status_code, status.HTTP_200_OK)
         self.assertIn(b"openPromptModal", res_dash.content)
         self.assertIn(b"pmRevertBtn", res_dash.content)
+        self.assertIn(b"pmChangeLogsList", res_dash.content)
+        self.assertIn(b'id="pmBasePrompt" rows="10" readonly', res_dash.content)
 
         # 7. File sync updates PROMPT cleanly on add and removes on revert
         import os, shutil, tempfile
@@ -501,6 +516,36 @@ class JobVaultAPITests(APITestCase):
             with open(tmp_utils, "r", encoding="utf-8") as f:
                 txt_reverted = f.read()
             self.assertNotIn("Normalize 5L to 5 LPA.", txt_reverted)
+
+            # 8. Audit file logger & ActivityLog diff tracking
+            from myapp.utils import append_audit_file_log
+            tmp_log = os.path.join(tmpdir, "changes_audit.log")
+            self.assertTrue(append_audit_file_log(
+                "AI_PROMPT_UPDATED",
+                "Test prompt diff",
+                added=["- Normalize 5L to 5 LPA."],
+                removed=["- Old temporary rule."],
+                target_path=tmp_log,
+            ))
+            with open(tmp_log, "r", encoding="utf-8") as lf:
+                log_txt = lf.read()
+            self.assertIn("+ ADDED: - Normalize 5L to 5 LPA.", log_txt)
+            self.assertIn("- REMOVED: - Old temporary rule.", log_txt)
+
+        # Verify ActivityLog captured exact + Added and - Removed prompt diff
+        self.assertTrue(ActivityLog.objects.filter(details__contains="+ Added").exists())
+        self.assertTrue(ActivityLog.objects.filter(details__contains="- Removed").exists())
+
+        # 9. Verify Job & Screenshot deletion audit logs
+        s_del = Screenshot.objects.create(filename="del_shot.png", original_name="del_shot.png")
+        j_del = Job.objects.create(screenshot=s_del, title="Temp QA Role", status="synced", vault="Default")
+        res_jdel = self.client.delete(f"/api/jobs/{j_del.id}")
+        self.assertEqual(res_jdel.status_code, status.HTTP_200_OK)
+        self.assertTrue(ActivityLog.objects.filter(action="JOB_DELETED", details__contains="Temp QA Role").exists())
+
+        res_sdel = self.client.delete(f"/api/screenshots/{s_del.id}")
+        self.assertEqual(res_sdel.status_code, status.HTTP_200_OK)
+        self.assertTrue(ActivityLog.objects.filter(action="SCREENSHOT_DELETED", details__contains="del_shot.png").exists())
 
 
 

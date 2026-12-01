@@ -18,6 +18,7 @@ DEFAULT_AI = {
     "extraInstructions": "",
     "customPrompt": "",
     "promptHistory": [],
+    "promptChangeLogs": [],
 }
 
 DEFAULT_RULES = {
@@ -93,12 +94,7 @@ Rules:
 - Multiple Job Roles / Positions: If the post or graphic is hiring for 2 or more positions (e.g. multiple job banners like 'Backend Dev' and 'Mboile App Dev', or 'Hiring: Role 1, Role 2', or '(2 Positions)'), you MUST include ALL of the job titles joined by comma and space in 'title' e.g. 'Backend Dev, Mobile App Dev'. Fix obvious OCR typos in role names (e.g. 'Mboile' -> 'Mobile').
 - For 'work_mode': If text mentions 'Work From Home' or 'WFH', set work_mode to 'Remote'.
 - For each non-null field, include the exact substring found in "evidence".
-- Output ONLY valid raw JSON without any markdown formatting or code fences.
-
-Additional Instructions:
-- If salary is written in shorthand like "5L", "8-12L", or "15L p.a.", normalize it clearly as "5 LPA", "8–12 LPA", etc.
-- If salary says "Best in industry", "As per norms", or "Negotiable", still extract that exact phrase into "salary" instead of leaving it null.
-- If salary is in AED, SAR, USD ($), or EUR (€) and no Indian city is mentioned, make sure "country" is set appropriately (e.g. "UAE", "Saudi Arabia", "USA") and never "India"."""
+- Output ONLY valid raw JSON without any markdown formatting or code fences."""
 # <<< ACTIVE_PROMPT_END
 
 # Immutable built-in default prompt (never overwritten by frontend edits)
@@ -207,11 +203,8 @@ def get_ai_settings():
 
 
 def get_active_prompt(ai_settings=None):
-    """Returns custom prompt from AI settings if configured, otherwise the built-in DEFAULT_PROMPT."""
-    if ai_settings is None:
-        ai_settings = get_ai_settings()
-    custom = str(ai_settings.get("customPrompt") or "").strip()
-    return custom if custom else DEFAULT_PROMPT
+    """Returns the protected built-in DEFAULT_PROMPT (Main AI Prompt is locked from frontend edits)."""
+    return DEFAULT_PROMPT
 
 
 def build_full_extraction_prompt(extra_instructions="", ai_settings=None):
@@ -265,6 +258,50 @@ def sync_prompt_to_utils_file(full_prompt, target_path=None):
 
     if target_path is None:
         globals()["PROMPT"] = clean_prompt
+    return True
+
+
+def compute_prompt_diff(prev_prompt, new_prompt):
+    """Returns (added_lines, removed_lines) comparing two prompt strings line-by-line."""
+    import difflib
+
+    prev_lines = [ln.strip() for ln in str(prev_prompt or "").splitlines() if ln.strip()]
+    new_lines = [ln.strip() for ln in str(new_prompt or "").splitlines() if ln.strip()]
+
+    added = []
+    removed = []
+    for entry in difflib.ndiff(prev_lines, new_lines):
+        if entry.startswith("+ "):
+            added.append(entry[2:].strip())
+        elif entry.startswith("- "):
+            removed.append(entry[2:].strip())
+    return added, removed
+
+
+def append_audit_file_log(action, summary, added=None, removed=None, target_path=None):
+    """
+    Appends a persistent human-readable audit record to logs/changes_audit.log
+    showing exact Added (+) and Removed (-) entries.
+    """
+    import sys
+    from pathlib import Path
+
+    if target_path is None and any(arg == "test" or arg.endswith("pytest") for arg in sys.argv):
+        return False
+
+    log_path = Path(target_path) if target_path else (Path(settings.BASE_DIR) / "logs" / "changes_audit.log")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+
+    ts = timezone.localtime(timezone.now()).strftime("%Y-%m-%d %H:%M:%S")
+    lines = [f"[{ts}] [{action}] {summary}"]
+    for item in (added or []):
+        lines.append(f"  + ADDED: {item}")
+    for item in (removed or []):
+        lines.append(f"  - REMOVED: {item}")
+    lines.append("")
+
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
     return True
 
 
@@ -1185,12 +1222,34 @@ def process_screenshot(screenshot):
 
 # ------------------ Social Media Post / Content Generator ------------------
 
+def ensure_poster_logos():
+    """
+    Ensures poster_logos assets exist inside MEDIA_ROOT/poster_logos/
+    by seeding any missing files from myapp/static/poster_logos/.
+    """
+    import shutil
+    from pathlib import Path
+
+    media_logos_dir = Path(settings.MEDIA_ROOT) / "poster_logos"
+    static_logos_dir = Path(__file__).resolve().parent / "static" / "poster_logos"
+    media_logos_dir.mkdir(parents=True, exist_ok=True)
+
+    if static_logos_dir.is_dir():
+        for fname in ("gravitas_edge_logo.jpg", "gravitas_reference_poster.jpg"):
+            src = static_logos_dir / fname
+            dst = media_logos_dir / fname
+            if src.is_file() and not dst.is_file():
+                shutil.copy2(src, dst)
+    return media_logos_dir
+
+
 def generate_fallback_social_content(job, tone="professional", seed=None, avoid_layout=None):
     """
     Intelligent built-in copywriter that generates formatted,
     high-converting LinkedIn & Instagram posts from job data.
     """
     import random
+    ensure_poster_logos()
     rng = random.Random(seed) if seed is not None else random.Random()
     title = job.title or "Exciting Opportunity"
     company = job.company or "Reputed Firm"
@@ -1300,9 +1359,13 @@ Please feel free to like, share, and tag peers in your network who might be a gr
         + (str(job.other_details).strip()[:160] if job.other_details else f"Great opportunity for candidates with {clean_exp} of experience.")
     )
 
+    media_url = getattr(settings, "MEDIA_URL", "/media/")
+    if not media_url.endswith("/"):
+        media_url += "/"
+
     poster_data = {
         "company_name": company,
-        "company_logo": "",
+        "company_logo": f"{media_url}poster_logos/gravitas_edge_logo.jpg",
         "company_tagline": "",
         "job_title": title,
         "industry": (getattr(job, "sector", None) or "").strip() or "Corporate & Technology",
@@ -1485,9 +1548,13 @@ def generate_social_content(job, platform="all", tone="professional", seed=None,
                     return default_val
                 return str(v).strip().strip("<>").strip()
 
+            media_url_base = getattr(settings, "MEDIA_URL", "/media/")
+            if not media_url_base.endswith("/"):
+                media_url_base += "/"
+
             poster_data = {
                 "company_name": pick_str("company_name", fb_tpl["company_name"]),
-                "company_logo": "",
+                "company_logo": f"{media_url_base}poster_logos/gravitas_edge_logo.jpg",
                 "company_tagline": pick_str("company_tagline", ""),
                 "job_title": pick_str("job_title", fb_tpl["job_title"]),
                 "industry": pick_str("industry", fb_tpl["industry"]),
@@ -1520,8 +1587,9 @@ def generate_social_content(job, platform="all", tone="professional", seed=None,
                 import time
                 from pathlib import Path
                 img_model = os.getenv("OPENAI_IMAGE_MODEL", "chatgpt-image-latest")
-                ref_poster_path = Path(settings.MEDIA_ROOT) / "poster_logos" / "gravitas_reference_poster.jpg"
-                ref_logo_path = Path(settings.MEDIA_ROOT) / "poster_logos" / "gravitas_edge_logo.jpg"
+                logos_dir = ensure_poster_logos()
+                ref_poster_path = logos_dir / "gravitas_reference_poster.jpg"
+                ref_logo_path = logos_dir / "gravitas_edge_logo.jpg"
 
                 # If user is modifying an existing generated poster with a custom prompt
                 edit_source_path = None
