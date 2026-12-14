@@ -3902,7 +3902,6 @@
       let jobMeta = { title: '', company: '' };
       let lastLayout = '';
       let lastHuman = '';
-      let customPromptText = '';
       let exportRatio = '2:3';
       let logoDataUrl = '';
       try { logoDataUrl = localStorage.getItem('jv_social_logo') || ''; } catch (e) { }
@@ -4336,8 +4335,7 @@
             body: {
               seed: Date.now() + Math.floor(Math.random() * 100000),
               avoid_layout: lastLayout,
-              avoid_human: lastHuman,
-              custom_prompt: customPromptText.trim() || undefined
+              avoid_human: lastHuman
             }
           });
           data = res.content || {};
@@ -4348,55 +4346,6 @@
           renderTab();
         } catch (err) {
           bodyEl.innerHTML = `<div class="banner bad">Failed to generate content: ${esc(err.message || err)}</div>`;
-        }
-      }
-
-      async function regeneratePosterWithPrompt(promptVal) {
-        if (!data) return;
-        const cleanPrompt = String(promptVal || '').trim();
-        if (!cleanPrompt) {
-          toast('Please enter a prompt to modify or generate the poster.', 'bad');
-          return;
-        }
-        const wrap = modal.querySelector('#posterPreviewWrap');
-        const applyBtn = modal.querySelector('#applyPosterPromptBtn');
-        const dlBtn = modal.querySelector('#downloadTemplateBtn');
-        if (applyBtn) { applyBtn.disabled = true; applyBtn.textContent = '⏳ Editing Poster...'; }
-        if (dlBtn) dlBtn.disabled = true;
-        if (wrap) {
-          wrap.style.position = 'relative';
-          const ov = document.createElement('div');
-          ov.id = 'posterLoadingOverlay';
-          ov.style.cssText = 'position:absolute;inset:0;background:rgba(15,23,42,0.65);backdrop-filter:blur(3px);z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:10px;color:#fff;gap:10px;';
-          ov.innerHTML = '<div class="spinner"></div><div class="small" style="font-weight:600;">Editing poster with OpenAI...</div>';
-          wrap.appendChild(ov);
-        }
-        try {
-          const res = await api(`/jobs/${jobId}/generate-content`, {
-            method: 'POST',
-            body: {
-              seed: Date.now() + Math.floor(Math.random() * 100000),
-              avoid_layout: lastLayout,
-              avoid_human: lastHuman,
-              custom_prompt: cleanPrompt,
-              current_image_url: (data && data.template && data.template.image_url) || '',
-              poster_only: true
-            }
-          });
-          if (res.content && res.content.template) {
-            data.template = res.content.template;
-            lastLayout = data.template.design_name || '';
-            lastHuman = data.template.human_style || '';
-          }
-          if (dlBtn) dlBtn.disabled = false;
-          renderTab();
-          toast('Poster updated with your prompt!');
-        } catch (err) {
-          const ov = modal.querySelector('#posterLoadingOverlay');
-          if (ov) ov.remove();
-          if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = '🎨 Generate / Modify Poster'; }
-          if (dlBtn) dlBtn.disabled = false;
-          toast(`Failed to modify poster: ${err.message || err}`, 'bad');
         }
       }
 
@@ -4421,16 +4370,6 @@
               <div id="posterPreviewWrap">
                 ${buildPosterHtml(tpl, false)}
               </div>
-              <div style="margin-top:10px;background:var(--bg-sub);border:1px solid var(--border);border-radius:10px;padding:10px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                  <label for="customPosterPrompt" style="font-size:0.78rem;font-weight:700;color:var(--ink);">✨ Custom Poster Prompt (Modify / New Style)</label>
-                  ${customPromptText ? '<button class="btn sm ghost" id="clearPromptBtn" style="padding:1px 6px;font-size:0.72rem;">Clear</button>' : ''}
-                </div>
-                <textarea class="input" id="customPosterPrompt" rows="2" placeholder="e.g. Dark royal blue &amp; gold theme, smiling female developer with laptop, bold modern typography..." style="width:100%;font-size:0.8rem;line-height:1.4;padding:7px 9px;background:var(--bg);resize:vertical;">${esc(customPromptText)}</textarea>
-                <div style="display:flex;justify-content:flex-end;margin-top:6px;">
-                  <button class="btn sm primary" id="applyPosterPromptBtn" style="font-weight:600;">🎨 Generate / Modify Poster</button>
-                </div>
-              </div>
             </div>
             <div style="display:flex;flex-direction:column;gap:10px;min-width:0;">
               <div style="font-weight:700;font-size:0.9rem;display:flex;justify-content:space-between;align-items:center;">
@@ -4442,29 +4381,6 @@
             </div>
           </div>
         `;
-
-        const promptInput = bodyEl.querySelector('#customPosterPrompt');
-        const applyBtn = bodyEl.querySelector('#applyPosterPromptBtn');
-        const clearPromptBtn = bodyEl.querySelector('#clearPromptBtn');
-        if (promptInput) {
-          promptInput.oninput = () => { customPromptText = promptInput.value; };
-          promptInput.onkeydown = (e) => {
-            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-              e.preventDefault();
-              regeneratePosterWithPrompt(promptInput.value);
-            }
-          };
-        }
-        if (applyBtn) {
-          applyBtn.onclick = () => regeneratePosterWithPrompt(promptInput ? promptInput.value : customPromptText);
-        }
-        if (clearPromptBtn) {
-          clearPromptBtn.onclick = () => {
-            customPromptText = '';
-            if (promptInput) promptInput.value = '';
-            renderTab();
-          };
-        }
 
         const cardEl = bodyEl.querySelector('#socialPosterCard');
         const fullLink = bodyEl.querySelector('#fullPreviewLink');

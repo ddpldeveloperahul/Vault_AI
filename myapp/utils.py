@@ -1380,10 +1380,10 @@ Please feel free to like, share, and tag peers in your network who might be a gr
         "disclaimer": "Not the hiring employer.",
         "cta_text": "Explore Free Preview",
         "variation": {
-            "gold_shade": rng.choice(gold_shades),
-            "bg_pattern": rng.choice(bg_patterns),
-            "font_pair": rng.choice(font_pairs),
-            "icon_style": rng.choice(icon_styles),
+            "gold_shade": "#D49B27",
+            "bg_pattern": "dots",
+            "font_pair": "classic_sans",
+            "icon_style": "outline",
         },
         "design_name": "Reference Gravitas Executive",
         "headline": title,
@@ -1569,10 +1569,10 @@ def generate_social_content(job, platform="all", tone="professional", seed=None,
                 "disclaimer": pick_str("disclaimer", "Not the hiring employer."),
                 "cta_text": pick_str("cta_text", "Explore Free Preview")[:26],
                 "variation": {
-                    "gold_shade": rng.choice(gold_shades),
-                    "bg_pattern": rng.choice(bg_patterns),
-                    "font_pair": rng.choice(font_pairs),
-                    "icon_style": rng.choice(icon_styles),
+                    "gold_shade": "#D49B27",
+                    "bg_pattern": "dots",
+                    "font_pair": "classic_sans",
+                    "icon_style": "outline",
                 },
                 "image_url": "",
                 "design_name": "Reference Gravitas Executive",
@@ -1580,6 +1580,7 @@ def generate_social_content(job, platform="all", tone="professional", seed=None,
                 "company": pick_str("company_name", fb_tpl["company_name"]),
             }
 
+<<<<<<< Updated upstream
             # Stage 2: Generate exact reference-based poster image via OpenAI chatgpt-image-latest
             image_error = ""
             try:
@@ -1664,14 +1665,15 @@ def generate_social_content(job, platform="all", tone="professional", seed=None,
             except Exception as exc:
                 image_error = str(exc)
 
+=======
+>>>>>>> Stashed changes
             return {
                 "linkedin": linkedin_text,
                 "instagram": instagram_text,
                 "hashtags": data.get("hashtags") or fallback_data["hashtags"],
                 "summary": data.get("summary") or fallback_data["summary"],
-                "image_error": image_error if (poster_only and custom_prompt and not poster_data["image_url"]) else "",
                 "template": poster_data,
-                "engine": f"openai ({os.getenv('OPENAI_IMAGE_MODEL', 'chatgpt-image-latest')})",
+                "engine": f"openai ({os.getenv('OPENAI_MODEL', 'gpt-4o-mini')})",
             }
         except Exception:
             pass
