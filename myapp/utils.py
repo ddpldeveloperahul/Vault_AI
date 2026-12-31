@@ -1222,35 +1222,11 @@ def process_screenshot(screenshot):
 
 # ------------------ Social Media Post / Content Generator ------------------
 
-def ensure_poster_logos():
-    """
-    Ensures poster_logos assets exist inside MEDIA_ROOT/poster_logos/
-    by seeding any missing files from myapp/static/poster_logos/.
-    """
-    import shutil
-    from pathlib import Path
-
-    media_logos_dir = Path(settings.MEDIA_ROOT) / "poster_logos"
-    static_logos_dir = Path(__file__).resolve().parent / "static" / "poster_logos"
-    media_logos_dir.mkdir(parents=True, exist_ok=True)
-
-    if static_logos_dir.is_dir():
-        for fname in ("gravitas_edge_logo.jpg", "gravitas_reference_poster.jpg"):
-            src = static_logos_dir / fname
-            dst = media_logos_dir / fname
-            if src.is_file() and not dst.is_file():
-                shutil.copy2(src, dst)
-    return media_logos_dir
-
-
 def generate_fallback_social_content(job, tone="professional", seed=None, avoid_layout=None):
     """
     Intelligent built-in copywriter that generates formatted,
-    high-converting LinkedIn & Instagram posts from job data.
+    high-converting LinkedIn & Instagram text posts from job data.
     """
-    import random
-    ensure_poster_logos()
-    rng = random.Random(seed) if seed is not None else random.Random()
     title = job.title or "Exciting Opportunity"
     company = job.company or "Reputed Firm"
     loc = job.location or "India"
@@ -1328,74 +1304,11 @@ Please feel free to like, share, and tag peers in your network who might be a gr
 
     summary = f"Generated {tone} social posts for {title} at {company} ({loc})"
 
-    # Subtle visual variations preserving the Gravitas Edge Consulting reference identity
-    gold_shades = ["#EAB308", "#F5B700", "#D97706", "#F59E0B"]
-    bg_patterns = ["clean", "dots", "grid"]
-    font_pairs = ["classic_sans", "editorial_serif"]
-    icon_styles = ["outline", "duotone"]
-
-    clean_loc = f"{job.location}{mode}" if job.location else (job.work_mode or "Not Disclosed")
-    if job.exp_min is not None and job.exp_max is not None:
-        clean_exp = f"{job.exp_min:g}–{job.exp_max:g} Years"
-    elif job.exp_min is not None:
-        clean_exp = "Freshers" if job.exp_min == 0 else f"{job.exp_min:g}+ Years"
-    else:
-        clean_exp = "Not Disclosed"
-    clean_comp = str(job.salary).strip() if job.salary and str(job.salary).strip() not in ("None", "null", "—") else "Not Disclosed"
-
-    app_url = ""
-    comp_site = ""
-    if job.apply_contact:
-        c_str = str(job.apply_contact).strip()
-        if c_str.startswith("http://") or c_str.startswith("https://"):
-            app_url = c_str
-        elif "@" in c_str:
-            domain = c_str.split("@", 1)[1].split()[0].strip(".,;")
-            if domain and domain not in ("gmail.com", "yahoo.com", "outlook.com", "hotmail.com"):
-                comp_site = f"https://{domain}"
-
-    job_summary_text = (
-        f"{company} is seeking a {title} based in {clean_loc}. "
-        + (str(job.other_details).strip()[:160] if job.other_details else f"Great opportunity for candidates with {clean_exp} of experience.")
-    )
-
-    media_url = getattr(settings, "MEDIA_URL", "/media/")
-    if not media_url.endswith("/"):
-        media_url += "/"
-
-    poster_data = {
-        "company_name": company,
-        "company_logo": f"{media_url}poster_logos/gravitas_edge_logo.jpg",
-        "company_tagline": "",
-        "job_title": title,
-        "industry": (getattr(job, "sector", None) or "").strip() or "Corporate & Technology",
-        "location": clean_loc,
-        "experience": clean_exp,
-        "compensation": clean_comp,
-        "job_id": getattr(job, "code", None) or getattr(job, "job_id", None) or f"JV-{job.id}",
-        "job_summary": job_summary_text[:240],
-        "responsibilities": [x.strip() for x in str(job.other_details or "").split("\n") if x.strip()][:3],
-        "application_url": app_url,
-        "company_website": comp_site or "gravitasedgeconsulting.com",
-        "disclaimer": "Not the hiring employer.",
-        "cta_text": "Explore Free Preview",
-        "variation": {
-            "gold_shade": rng.choice(gold_shades),
-            "bg_pattern": rng.choice(bg_patterns),
-            "font_pair": rng.choice(font_pairs),
-            "icon_style": rng.choice(icon_styles),
-        },
-        "design_name": "Reference Gravitas Executive",
-        "headline": title,
-        "company": company,
-    }
-
     return {
         "linkedin": linkedin_post.strip(),
         "instagram": instagram_post.strip(),
         "hashtags": hashtags,
         "summary": summary,
-        "template": poster_data,
         "engine": "smart-fallback (offline/quota ready)",
     }
 
@@ -1443,66 +1356,38 @@ def format_social_post_text(val):
     return str(val).strip()
 
 
-def generate_social_content(job, platform="all", tone="professional", seed=None, avoid_layout=None, custom_prompt=None, poster_only=False, current_image_url=None):
+def generate_social_content(job, platform="all", tone="professional", seed=None, avoid_layout=None, custom_prompt=None, **_kwargs):
     """
-    Hybrid Stage-1 AI Data Extraction & Social Copywriter.
-    Extracts and normalizes structured job JSON for the permanent reference-based
-    LinkedIn poster template (Gravitas Edge Consulting style) and generates
-    tailored LinkedIn & Instagram posts.
+    Text-only AI Social Copywriter.
+    Generates tailored LinkedIn & Instagram job posts with hashtags and summary
+    from structured job data (without generating flyer/poster images).
     """
     from dotenv import load_dotenv
     load_dotenv(override=True)
 
     openai_key = os.getenv("OPENAI_API_KEY") or getattr(settings, "OPENAI_API_KEY", "")
     fallback_data = generate_fallback_social_content(job, tone=tone, seed=seed, avoid_layout=avoid_layout)
-    fb_tpl = fallback_data["template"]
 
     if openai_key:
         try:
             import openai
-            import random
             client = openai.OpenAI(api_key=openai_key)
-            rng = random.Random(seed) if seed is not None else random.Random()
-
-            gold_shades = ["#EAB308", "#F5B700", "#D97706", "#F59E0B"]
-            bg_patterns = ["clean", "dots", "grid"]
-            font_pairs = ["classic_sans", "editorial_serif"]
-            icon_styles = ["outline", "duotone"]
+            model_name = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
             custom_rule = (
-                f"\nUSER CUSTOM MODIFICATION REQUEST (apply to the extracted poster fields / CTA / summary / tagline while keeping factual accuracy): \"{custom_prompt}\"\n"
+                f"\nUSER CUSTOM INSTRUCTION: \"{custom_prompt}\"\n"
                 if custom_prompt and str(custom_prompt).strip() else ""
             )
 
             system_prompt = (
-                "You are an expert recruitment copywriter and structured data extractor.\n"
-                "Extract and normalize job information strictly from the provided job record without inventing facts.\n"
+                "You are an expert recruitment copywriter.\n"
+                "Write engaging, accurate social media job posts strictly from the provided job record without inventing facts.\n"
                 f"{custom_rule}\n"
                 "Return a single valid JSON object with these top-level keys:\n"
-                + (
-                    ""
-                    if poster_only else
-                    "- 'linkedin': Formatted plain STRING for LinkedIn (with line breaks, emojis, bullet points, and CTA). NOT an object.\n"
-                    "- 'instagram': Formatted plain STRING for Instagram (with emojis, perks, and CTA). NOT an object.\n"
-                    "- 'hashtags': Array of 6-10 relevant hashtag strings.\n"
-                    "- 'summary': Brief one-line summary string.\n"
-                )
-                + "- 'poster': Structured JSON object strictly matching this schema:\n"
-                "    - 'company_name': Company name from source (or null if unknown).\n"
-                "    - 'company_logo': '' (leave empty; user logo is handled by the app).\n"
-                "    - 'company_tagline': Short company tagline if supported by source or user prompt (else '').\n"
-                "    - 'job_title': Exact job title extracted from source.\n"
-                "    - 'industry': Intelligently identified Industry / Sector (e.g. 'Information Technology', 'Data Science & Analytics', 'Finance & Banking', 'Healthcare', 'Digital Marketing').\n"
-                "    - 'location': Normalized location (e.g. 'Bengaluru, Karnataka', 'Remote', 'PAN India') or 'Not Disclosed' if unavailable.\n"
-                "    - 'experience': Normalized experience (e.g. '0–2 Years', '5+ Years', 'Freshers') or 'Not Disclosed' if unavailable.\n"
-                "    - 'compensation': Normalized salary/CTC if present in source, else 'Not Disclosed' (NEVER invent salary).\n"
-                "    - 'job_id': Exact Job ID from source (`job_code`).\n"
-                "    - 'job_summary': Clean, compact 3-4 line summary (max 240 chars) of what the company does / what the candidate will work on. No fabricated facts.\n"
-                "    - 'responsibilities': Array of up to 3 short key responsibility strings.\n"
-                "    - 'application_url': Real application URL or email from `apply_contact` if present (NEVER invent a URL, else '').\n"
-                "    - 'company_website': Real company website URL if supported by source (else '').\n"
-                "    - 'disclaimer': Only include a short third-party disclaimer if factually applicable, else ''.\n"
-                "    - 'cta_text': Energetic CTA button label like 'APPLY NOW', 'EXPLORE OPPORTUNITY', or 'VIEW JOB DETAILS'."
+                "- 'linkedin': Formatted plain STRING for LinkedIn (with line breaks, emojis, bullet points, and CTA). NOT an object.\n"
+                "- 'instagram': Formatted plain STRING for Instagram (with emojis, perks, and CTA). NOT an object.\n"
+                "- 'hashtags': Array of 6-10 relevant hashtag strings.\n"
+                "- 'summary': Brief one-line summary string."
             )
 
             job_payload = {
@@ -1525,153 +1410,25 @@ def generate_social_content(job, platform="all", tone="professional", seed=None,
             }
 
             response = client.chat.completions.create(
-                model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+                model=model_name,
                 messages=[
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": f"Extract structured poster JSON{' only' if poster_only else ' and generate social posts'}:\n{json.dumps(job_payload, default=str)}"}
+                    {"role": "user", "content": f"Generate LinkedIn and Instagram social post text for this job:\n{json.dumps(job_payload, default=str)}"}
                 ],
                 response_format={"type": "json_object"},
                 temperature=0.45 if not custom_prompt else 0.65,
             )
 
             data = json.loads(response.choices[0].message.content)
-            raw_li = data.get("linkedin")
-            raw_ig = data.get("instagram")
-            linkedin_text = "" if poster_only else (format_social_post_text(raw_li) or fallback_data["linkedin"])
-            instagram_text = "" if poster_only else (format_social_post_text(raw_ig) or fallback_data["instagram"])
-
-            p = data.get("poster") if isinstance(data.get("poster"), dict) else {}
-
-            def pick_str(key, default_val=""):
-                v = p.get(key)
-                if v is None or str(v).strip().lower() in ("null", "none", "undefined", "n/a", ""):
-                    return default_val
-                return str(v).strip().strip("<>").strip()
-
-            media_url_base = getattr(settings, "MEDIA_URL", "/media/")
-            if not media_url_base.endswith("/"):
-                media_url_base += "/"
-
-            poster_data = {
-                "company_name": pick_str("company_name", fb_tpl["company_name"]),
-                "company_logo": f"{media_url_base}poster_logos/gravitas_edge_logo.jpg",
-                "company_tagline": pick_str("company_tagline", ""),
-                "job_title": pick_str("job_title", fb_tpl["job_title"]),
-                "industry": pick_str("industry", fb_tpl["industry"]),
-                "location": pick_str("location", fb_tpl["location"]),
-                "experience": pick_str("experience", fb_tpl["experience"]),
-                "compensation": pick_str("compensation", fb_tpl["compensation"]),
-                "job_id": pick_str("job_id", fb_tpl["job_id"]),
-                "job_summary": pick_str("job_summary", fb_tpl["job_summary"])[:280],
-                "responsibilities": [str(x).strip() for x in (p.get("responsibilities") or fb_tpl["responsibilities"]) if str(x).strip()][:3],
-                "application_url": pick_str("application_url", fb_tpl["application_url"]),
-                "company_website": pick_str("company_website", "gravitasedgeconsulting.com"),
-                "disclaimer": pick_str("disclaimer", "Not the hiring employer."),
-                "cta_text": pick_str("cta_text", "Explore Free Preview")[:26],
-                "variation": {
-                    "gold_shade": rng.choice(gold_shades),
-                    "bg_pattern": rng.choice(bg_patterns),
-                    "font_pair": rng.choice(font_pairs),
-                    "icon_style": rng.choice(icon_styles),
-                },
-                "image_url": "",
-                "design_name": "Reference Gravitas Executive",
-                "headline": pick_str("job_title", fb_tpl["job_title"]),
-                "company": pick_str("company_name", fb_tpl["company_name"]),
-            }
-
-            # Stage 2: Generate exact reference-based poster image via OpenAI chatgpt-image-latest
-            image_error = ""
-            try:
-                import base64
-                import time
-                from pathlib import Path
-                img_model = os.getenv("OPENAI_IMAGE_MODEL", "chatgpt-image-latest")
-                logos_dir = ensure_poster_logos()
-                ref_poster_path = logos_dir / "gravitas_reference_poster.jpg"
-                ref_logo_path = logos_dir / "gravitas_edge_logo.jpg"
-
-                # If user is modifying an existing generated poster with a custom prompt
-                edit_source_path = None
-                if poster_only and custom_prompt and current_image_url:
-                    media_url_cfg = getattr(settings, "MEDIA_URL", "/media/")
-                    rel = str(current_image_url).strip()
-                    if rel.startswith(media_url_cfg):
-                        cand = Path(settings.MEDIA_ROOT) / rel[len(media_url_cfg):].lstrip("/\\")
-                        if cand.is_file():
-                            edit_source_path = cand
-
-                if edit_source_path:
-                    img_prompt = (
-                        f"{str(custom_prompt).strip()}. "
-                        "Keep the exact GRAVITAS EDGE CONSULTING logo, overall professional visual identity, and crisp readable text intact."
-                    )
-                    with open(edit_source_path, "rb") as f_cur:
-                        img_resp = client.images.edit(
-                            model=img_model,
-                            image=f_cur,
-                            prompt=img_prompt,
-                            size="1024x1536",
-                        )
-                elif ref_poster_path.is_file() and ref_logo_path.is_file():
-                    custom_extra = f" Additional user instruction: {str(custom_prompt).strip()}." if custom_prompt and str(custom_prompt).strip() else ""
-                    img_prompt = (
-                        "Recreate the EXACT same vertical poster AND the bottom 'Field Mapping (Dynamic Content from Website)' table card from the reference image, "
-                        "keeping the cream background, metallic gold pill banner 'CURATED CAREER OPPORTUNITY', golden building/location/experience/compensation icons, "
-                        "vertical dividers, curved navy & gold wave footer, and the EXACT GRAVITAS EDGE CONSULTING logo. "
-                        "CRITICAL RULE: Do NOT put '<' or '>' angle brackets around ANY text anywhere on the poster or in the table! Write plain clean text only. "
-                        f"In the top poster, replace the placeholder text with plain text (NO < > brackets): "
-                        f"Opportunity Title: '{poster_data['job_title']}'; "
-                        f"Industry / Sector: '{poster_data['industry']}'; "
-                        f"Location: '{poster_data['location']}'; "
-                        f"Experience: '{poster_data['experience']}'; "
-                        f"Compensation: '{poster_data['compensation']}'; "
-                        f"Job ID: 'Job ID: {poster_data['job_id']}'; "
-                        f"Summary paragraph: '{poster_data['job_summary']}'; "
-                        f"CTA button text: '{poster_data['cta_text']}'; "
-                        f"Footer: '{poster_data['company_website']} | {poster_data['disclaimer']}'. "
-                        "AND keep the bottom 'Field Mapping (Dynamic Content from Website)' dark-navy-header table card below the poster with columns "
-                        "'Field on Template' and 'Content from Website', showing these 6 rows WITHOUT any '<' or '>' brackets: "
-                        f"Opportunity Title -> {poster_data['job_title']}; "
-                        f"Industry / Sector -> {poster_data['industry']}; "
-                        f"Location -> {poster_data['location']}; "
-                        f"Experience -> {poster_data['experience']}; "
-                        f"Compensation -> {poster_data['compensation']}; "
-                        f"Job ID -> {poster_data['job_id']}.{custom_extra}"
-                    )
-                    with open(ref_poster_path, "rb") as f_ref, open(ref_logo_path, "rb") as f_logo:
-                        img_resp = client.images.edit(
-                            model=img_model,
-                            image=[f_ref, f_logo],
-                            prompt=img_prompt,
-                            size="1024x1536",
-                        )
-                else:
-                    img_resp = None
-
-                b64_data = img_resp.data[0].b64_json if (img_resp and img_resp.data) else None
-                if b64_data:
-                    out_dir = Path(settings.MEDIA_ROOT) / "generated_posters"
-                    out_dir.mkdir(parents=True, exist_ok=True)
-                    fname = f"poster_{job.id}_{int(time.time() * 1000)}.png"
-                    (out_dir / fname).write_bytes(base64.b64decode(b64_data))
-                    media_url = getattr(settings, "MEDIA_URL", "/media/")
-                    if not media_url.endswith("/"):
-                        media_url += "/"
-                    poster_data["image_url"] = f"{media_url}generated_posters/{fname}"
-                elif img_resp and img_resp.data and getattr(img_resp.data[0], "url", None):
-                    poster_data["image_url"] = img_resp.data[0].url
-            except Exception as exc:
-                image_error = str(exc)
+            linkedin_text = format_social_post_text(data.get("linkedin")) or fallback_data["linkedin"]
+            instagram_text = format_social_post_text(data.get("instagram")) or fallback_data["instagram"]
 
             return {
                 "linkedin": linkedin_text,
                 "instagram": instagram_text,
                 "hashtags": data.get("hashtags") or fallback_data["hashtags"],
                 "summary": data.get("summary") or fallback_data["summary"],
-                "image_error": image_error if (poster_only and custom_prompt and not poster_data["image_url"]) else "",
-                "template": poster_data,
-                "engine": f"openai ({os.getenv('OPENAI_IMAGE_MODEL', 'chatgpt-image-latest')})",
+                "engine": f"openai ({model_name})",
             }
         except Exception:
             pass

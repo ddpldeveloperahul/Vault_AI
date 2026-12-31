@@ -226,6 +226,63 @@ class JobVaultAPITests(APITestCase):
         wb_del = openpyxl.load_workbook(io.BytesIO(res_xlsx_del.content))
         self.assertNotIn("saari", wb_del.sheetnames)
 
+    def test_sheet_columns_include_order_rename_and_required(self):
+        shot = Screenshot.objects.create(filename="col_test.jpg", original_name="col_test.jpg")
+        Job.objects.create(
+            screenshot=shot,
+            job_id="L-311226-01",
+            title="Staff Engineer",
+            sector="FinTech",
+            company="RazorOps",
+            salary="45 LPA",
+            location="Bengaluru",
+            work_mode="Hybrid",
+            source_app="LinkedIn",
+            status="synced",
+            vault="Leadership Access Vault",
+        )
+
+        # Customize columns: reorder Company first, rename Role, include Work Mode,
+        # and exclude Location & Sector even though Location is marked required.
+        custom_cols = [
+            {"key": "company", "label": "Employer", "required": True, "enabled": True},
+            {"key": "title", "label": "Position", "required": True, "enabled": True},
+            {"key": "work_mode", "label": "Mode", "required": False, "enabled": True},
+            {"key": "location", "label": "Location", "required": True, "enabled": False},
+            {"key": "sector", "label": "Sector", "required": False, "enabled": False},
+        ]
+        put_res = self.client.put("/api/settings/columns", custom_cols, format="json")
+        self.assertEqual(put_res.status_code, status.HTTP_200_OK)
+        loc_saved = [c for c in put_res.data if c["key"] == "location"][0]
+        self.assertFalse(loc_saved["enabled"])
+        self.assertTrue(loc_saved["required"])
+
+        # CSV should reflect order, renamed labels, and excluded columns
+        res_csv = self.client.get("/api/export.csv")
+        self.assertEqual(res_csv.status_code, status.HTTP_200_OK)
+        csv_lines = res_csv.content.decode("utf-8").splitlines()
+        self.assertEqual(csv_lines[0], "Employer,Position,Mode")
+        self.assertEqual(csv_lines[1], "RazorOps,Staff Engineer,Hybrid")
+
+        # Excel should also reflect exact order, renamed labels, and excluded columns
+        import io
+        import openpyxl
+        res_xlsx = self.client.get("/api/export.xlsx")
+        self.assertEqual(res_xlsx.status_code, status.HTTP_200_OK)
+        wb = openpyxl.load_workbook(io.BytesIO(res_xlsx.content))
+        ws = wb["All Jobs"]
+        headers = [cell.value for cell in ws[1]]
+        row1 = [cell.value for cell in ws[2]]
+        self.assertEqual(headers, ["Employer", "Position", "Mode"])
+        self.assertEqual(row1, ["RazorOps", "Staff Engineer", "Hybrid"])
+
+        # Required fields check still includes 'location' even though Include is False
+        from myapp.utils import get_required_fields
+        req_fields = get_required_fields()
+        self.assertIn("location", req_fields)
+        self.assertIn("company", req_fields)
+        self.assertIn("title", req_fields)
+
     def test_simple_login_and_auth(self):
         login_res = self.client.post("/api/auth/login", {
             "username": "adminuser",
@@ -265,14 +322,9 @@ class JobVaultAPITests(APITestCase):
         self.assertIn("instagram", res.data["content"])
         self.assertIn("TechNova Solutions", res.data["content"]["linkedin"])
         self.assertIn("TechNova Solutions", res.data["content"]["instagram"])
-        tpl = res.data["content"]["template"]
-        self.assertEqual(tpl["design_name"], "Reference Gravitas Executive")
-        self.assertIn("gravitas_edge_logo.jpg", tpl["company_logo"])
-
-        from myapp.utils import ensure_poster_logos
-        logos_dir = ensure_poster_logos()
-        self.assertTrue((logos_dir / "gravitas_edge_logo.jpg").is_file())
-        self.assertTrue((logos_dir / "gravitas_reference_poster.jpg").is_file())
+        self.assertIn("hashtags", res.data["content"])
+        self.assertIn("summary", res.data["content"])
+        self.assertNotIn("template", res.data["content"])
 
     def test_forgot_and_reset_password_flow(self):
         # 1. Request forgot password

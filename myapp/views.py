@@ -700,10 +700,7 @@ class JobGenerateContentView(APIView):
         platform = str(platform).lower().strip()
         tone = request.data.get("tone") or request.query_params.get("tone", "professional")
         seed = request.data.get("seed") or request.query_params.get("seed")
-        avoid_layout = request.data.get("avoid_layout") or request.query_params.get("avoid_layout")
         custom_prompt = request.data.get("custom_prompt") or request.query_params.get("custom_prompt")
-        poster_only = str(request.data.get("poster_only") or request.query_params.get("poster_only") or "").lower() in ("1", "true", "yes")
-        current_image_url = request.data.get("current_image_url") or request.query_params.get("current_image_url")
 
         from myapp.utils import generate_social_content, format_social_post_text
         raw_content = generate_social_content(
@@ -711,13 +708,8 @@ class JobGenerateContentView(APIView):
             platform=platform,
             tone=tone,
             seed=seed,
-            avoid_layout=avoid_layout,
             custom_prompt=custom_prompt,
-            poster_only=poster_only,
-            current_image_url=current_image_url,
         )
-        if poster_only and raw_content.get("image_error"):
-            return Response({"error": raw_content["image_error"]}, status=status.HTTP_502_BAD_GATEWAY)
 
         li_post = format_social_post_text(raw_content.get("linkedin"))
         ig_caption = format_social_post_text(raw_content.get("instagram"))
@@ -729,7 +721,6 @@ class JobGenerateContentView(APIView):
                 "linkedin": li_post,
                 "hashtags": raw_content.get("hashtags", []),
                 "summary": raw_content.get("summary", ""),
-                "template": raw_content.get("template", {}),
                 "engine": raw_content.get("engine"),
             }
         elif platform == "instagram":
@@ -739,7 +730,6 @@ class JobGenerateContentView(APIView):
                 "instagram": ig_caption,
                 "hashtags": raw_content.get("hashtags", []),
                 "summary": raw_content.get("summary", ""),
-                "template": raw_content.get("template", {}),
                 "engine": raw_content.get("engine"),
             }
         else:
@@ -750,7 +740,6 @@ class JobGenerateContentView(APIView):
                 "caption": ig_caption,
                 "hashtags": raw_content.get("hashtags", []),
                 "summary": raw_content.get("summary", ""),
-                "template": raw_content.get("template", {}),
                 "engine": raw_content.get("engine"),
             }
 
@@ -1279,12 +1268,22 @@ class SettingsColumnsView(APIView):
         if not isinstance(cols, list):
             return Response({"error": "Columns must be a list"}, status=status.HTTP_400_BAD_REQUEST)
 
+        cleaned = []
         for c in cols:
-            c["enabled"] = bool(c.get("enabled") or c.get("required"))
+            if not isinstance(c, dict) or not c.get("key"):
+                continue
+            item = dict(c)
+            item["enabled"] = bool(item.get("enabled", True))
+            item["required"] = bool(item.get("required", False))
+            item["label"] = str(item.get("label") or item.get("key")).strip()
+            cleaned.append(item)
 
-        set_setting("columns", cols)
+        if not cleaned or not any(c["enabled"] for c in cleaned):
+            return Response({"error": "At least one column must be included."}, status=status.HTTP_400_BAD_REQUEST)
+
+        set_setting("columns", cleaned)
         ActivityLog.objects.create(action="Admin", details="Sheet columns updated")
-        return Response(cols)
+        return Response(cleaned)
 
 
 class IntegrationsView(APIView):
@@ -1392,7 +1391,75 @@ def format_job_date(job):
         return job.created_at.strftime("%d-%m-%Y")
     return ""
 
-def format_job_export_row(job, s_no):
+COLUMN_WIDTH_BY_KEY = {
+    "s_no": 10,
+    "job_id": 16,
+    "created_at": 14,
+    "title": 32,
+    "sector": 26,
+    "company": 36,
+    "salary": 24,
+    "location": 26,
+    "experience": 18,
+    "qualification": 28,
+    "other_details": 36,
+    "apply_contact": 36,
+    "work_mode": 16,
+    "vault": 30,
+    "source_app": 16,
+}
+
+CENTER_ALIGN_KEYS = {"s_no", "job_id", "created_at", "work_mode", "source_app"}
+
+
+def get_active_export_columns():
+    from myapp.utils import DEFAULT_COLUMNS
+
+    cols = get_columns_setting() or DEFAULT_COLUMNS
+    active = [c for c in cols if isinstance(c, dict) and c.get("enabled", True) and c.get("key")]
+    if not active:
+        active = [c for c in DEFAULT_COLUMNS if c.get("enabled", True)]
+    return active
+
+
+def get_job_column_value(job, key, s_no=None):
+    evidence = job.evidence or {}
+    if key in ("s_no", "sno"):
+        return s_no
+    if key == "job_id":
+        return job.job_id or job.code or ""
+    if key == "created_at":
+        return format_job_date(job)
+    if key == "title":
+        return job.title or ""
+    if key == "sector":
+        return job.sector or evidence.get("sector") or ""
+    if key == "company":
+        return job.company or ""
+    if key == "salary":
+        return job.salary or ""
+    if key == "location":
+        return job.location or ""
+    if key == "experience":
+        return evidence.get("exp") or job.experience or ""
+    if key == "qualification":
+        return job.qualification or evidence.get("qualification") or ""
+    if key == "other_details":
+        return job.other_details or evidence.get("details") or ""
+    if key == "apply_contact":
+        return job.apply_contact or ""
+    if key == "work_mode":
+        return job.work_mode or ""
+    if key == "vault":
+        return job.vault or ""
+    if key == "source_app":
+        return job.source_app or ""
+    return getattr(job, key, "") or ""
+
+
+def format_job_export_row(job, s_no, active_cols=None):
+    if active_cols is not None:
+        return [get_job_column_value(job, c["key"], s_no=s_no) for c in active_cols]
     date_str = format_job_date(job)
     evidence = job.evidence or {}
     sector_val = job.sector or evidence.get("sector") or ""
@@ -1560,13 +1627,16 @@ class ExportCsvView(APIView):
 
         qs = qs.order_by("id")
 
+        active_cols = get_active_export_columns()
+        headers = [str(c.get("label") or c.get("key")).strip() for c in active_cols]
+
         response = HttpResponse(content_type="text/csv")
         response["Content-Disposition"] = 'attachment; filename="Website_Load_Export.csv"'
         writer = csv.writer(response)
-        writer.writerow(STANDARD_EXPORT_HEADERS)
+        writer.writerow(headers)
 
         for idx, job in enumerate(qs, start=1):
-            writer.writerow(format_job_export_row(job, idx))
+            writer.writerow(format_job_export_row(job, idx, active_cols=active_cols))
 
         return response
 
@@ -1575,6 +1645,8 @@ class ExportExcelView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        from openpyxl.utils import get_column_letter
+
         vault_filter = request.query_params.get("vault", "all")
         source = request.query_params.get("source", "all")
         stat = request.query_params.get("status", "synced")
@@ -1589,6 +1661,9 @@ class ExportExcelView(APIView):
             qs = qs.filter(Q(title__icontains=q) | Q(company__icontains=q) | Q(location__icontains=q) | Q(job_id__icontains=q))
 
         qs = list(qs.order_by("id"))
+
+        active_cols = get_active_export_columns()
+        headers = [str(c.get("label") or c.get("key")).strip() for c in active_cols]
 
         wb = openpyxl.Workbook()
         header_fill = PatternFill(start_color="15202C", end_color="15202C", fill_type="solid")
@@ -1606,39 +1681,35 @@ class ExportExcelView(APIView):
             bottom=Side(style='thin', color='E0E0E0')
         )
 
-        col_widths = {
-            'A': 10, 'B': 16, 'C': 14, 'D': 32, 'E': 26, 'F': 36,
-            'G': 24, 'H': 26, 'I': 18, 'J': 28, 'K': 36, 'L': 36
-        }
-
         def populate_sheet(ws, jobs_list):
             ws.row_dimensions[1].height = 26
-            ws.append(STANDARD_EXPORT_HEADERS)
-            for col_idx in range(1, len(STANDARD_EXPORT_HEADERS) + 1):
+            ws.append(headers)
+            for col_idx in range(1, len(headers) + 1):
                 cell = ws.cell(row=1, column=col_idx)
                 cell.fill = header_fill
                 cell.font = header_font
                 cell.alignment = header_align
 
             for idx, job in enumerate(jobs_list, start=1):
-                row_data = format_job_export_row(job, idx)
+                row_data = format_job_export_row(job, idx, active_cols=active_cols)
                 ws.append(row_data)
                 row_num = idx + 1
                 ws.row_dimensions[row_num].height = 22
-                for col_idx in range(1, len(STANDARD_EXPORT_HEADERS) + 1):
+                for col_idx, col_def in enumerate(active_cols, start=1):
                     c = ws.cell(row=row_num, column=col_idx)
                     c.font = data_font
                     c.border = thin_border
-                    if col_idx in [1, 2, 3]:
+                    if col_def["key"] in CENTER_ALIGN_KEYS:
                         c.alignment = align_center
                     else:
                         c.alignment = align_left
 
-            for letter, width in col_widths.items():
-                ws.column_dimensions[letter].width = width
+            for col_idx, col_def in enumerate(active_cols, start=1):
+                letter = get_column_letter(col_idx)
+                ws.column_dimensions[letter].width = COLUMN_WIDTH_BY_KEY.get(col_def["key"], 24)
 
-            if ws.max_row > 1:
-                ws.auto_filter.ref = f"A1:L{ws.max_row}"
+            if ws.max_row > 1 and active_cols:
+                ws.auto_filter.ref = f"A1:{get_column_letter(len(active_cols))}{ws.max_row}"
 
         if vault_filter and vault_filter != "all":
             target_name = vault_filter

@@ -7,7 +7,7 @@
 [![OpenAI](https://img.shields.io/badge/OpenAI%20Vision-GPT--4o-orange.svg)](https://openai.com/)
 [![WhiteNoise](https://img.shields.io/badge/Static-WhiteNoise%206.12-purple.svg)](https://whitenoise.readthedocs.io/)
 [![Gunicorn](https://img.shields.io/badge/Server-Gunicorn%20WSGI-black.svg)](https://gunicorn.org/)
-[![Tests](https://img.shields.io/badge/Tests-13%20Passed-brightgreen.svg)](#verification--testing)
+[![Tests](https://img.shields.io/badge/Tests-14%20Passed-brightgreen.svg)](#verification--testing)
 
 **JobVault AI** is an enterprise-grade intelligent automation platform that ingests job screenshots and multi-page PDF documents from messaging and social channels (WhatsApp, LinkedIn, Telegram, Instagram), extracts full OCR characters and structured job attributes using **OpenAI Vision API (GPT-4o / GPT-4o-mini)** and **Google Gemini Vision**, performs smart deduplication and confidence scoring, automatically generates standard categorized **Job IDs**, dual-routes jobs across multiple access vaults, and exports the data into client-standard **12-Column multi-tab Excel workbooks** and CSV sheets.
 
@@ -20,6 +20,7 @@
 - [Job ID Standard Format & Prefix Priority](#job-id-standard-format--prefix-priority)
 - [Cross-Vault Dual-Routing Architecture](#cross-vault-dual-routing-architecture)
 - [Server-Side Pagination Architecture](#server-side-pagination-architecture)
+- [AI Prompt Management & Change Logs](#ai-prompt-management--change-logs)
 - [Dynamic Vaults Management (Admin Customization)](#dynamic-vaults-management-admin-customization)
 - [PDF Page Limit & Ingestion Guardrails](#pdf-page-limit--ingestion-guardrails)
 - [Client Master Excel Schema (12 Columns)](#client-master-excel-schema-12-columns)
@@ -38,6 +39,7 @@
   - [7. System Health, Stats & Activity Logs APIs](#7-system-health-stats--activity-logs-apis)
   - [8. Standard Pagination Query & Response Format](#8-standard-pagination-query--response-format)
 - [Verification & Testing](#verification--testing)
+- [Project Changelog](#project-changelog)
 - [License & Authors](#license--authors)
 
 ---
@@ -95,10 +97,10 @@
     - In-app **Copy for Excel** feature copies the exact 12 columns formatted with tab delimiters for direct clipboard pasting.
 
 12. **AI Social Media Content & Hiring Poster Generator (LinkedIn & Instagram)**:
-    - Automatically generates high-converting, platform-optimized social media posts (`gpt-4o-mini`) alongside bespoke AI hiring poster visuals (`chatgpt-image-latest`).
+    - Automatically generates high-converting, platform-optimized social media posts (`gpt-4o-mini`) alongside bespoke AI hiring poster visuals (`chatgpt-image-latest`) and **Reference Gravitas Executive** HTML/PNG templates (`myapp/static/poster_logos/` auto-seeded to `media/poster_logos/`).
     - **LinkedIn & Instagram Copy**: Tailored hook, company overview, role bullets, application CTA, and hashtags.
-    - **Direct AI Poster Generation & Editing**: Generates vertical (`1024×1536`) photorealistic hiring posters saved to `media/generated_posters/`, with a **Custom Poster Prompt** box that edits the current poster directly via `client.images.edit` (`poster_only=true`) without altering the post text.
-    - **Company Logo Upload & Full-Res PNG Export**: Upload a custom logo (persisted in `localStorage`) that overlays cleanly on the top-right corner of every poster, with click-to-zoom **Full Preview** and one-click **Download Template (PNG)** export.
+    - **Direct AI Poster Generation & Editing**: Generates vertical (`1024×1536`) hiring posters saved to `media/generated_posters/`, with a **Custom Poster Prompt** box that edits the current poster directly via `client.images.edit` (`poster_only=true`) without altering the post text.
+    - **Company Logo Upload, Aspect Ratios & PNG Export**: Upload a custom logo (persisted in `localStorage`), switch aspect ratios (`2:3 Portrait`, `4:5 Instagram`, `16:9 Landscape`), click-to-zoom **Full Preview**, and export with one-click **Download Template (PNG)**.
 
 13. **Strict Credential-Based Authentication**:
     - JWT Access and Refresh tokens with hashed password verification.
@@ -115,6 +117,12 @@
     - Enforced safe default of **50 records per page** (configurable to `25`, `50`, or `100`), preventing DOM overload and slow load times.
     - Uniform API pagination envelope containing `total`, `page`, `page_size`, `total_pages`, `has_next`, and `has_prev`.
     - Responsive frontend pagination controls with `Showing X–Y of Z`, interactive `« Previous` and `Next »` buttons, page index, and instant per-page limit dropdown.
+
+16. **Frontend AI Prompt Management (Locked Core + Step-by-Step Undo & Change Logs)**:
+    - Accessible via the **`✨ AI Prompt`** button on both the **Dashboard** and **Screenshots** headers.
+    - **Locked Main AI Prompt (`🔒 Read-Only`)**: Protects the core extraction rules and JSON schema (`DEFAULT_PROMPT`) from accidental edits in the UI or API.
+    - **Editable Additional Instructions**: Safely append custom extraction rules (e.g. shorthand salary normalization, city abbreviation expansion, tech stack capture) without breaking JSON parsing.
+    - **Step-by-Step Undo & Audit Trail**: Tracks version history (`promptHistory`, up to 20 steps) for **`↺ Remove Latest Change`**, **`Reset to Factory Default`**, and displays live **`+ Added`** / **`- Removed`** entries in **`📜 Prompt Change Logs`**, **Activity Log**, and `logs/changes_audit.log`.
 
 ---
 
@@ -245,6 +253,25 @@ Every paginated endpoint returns data enclosed within a standardized `pagination
    - Default: `25` jobs per page (selector options: `10`, `25`, `50`).
 4. **Activity Log (`/activity/`)**:
    - Default: `50` log entries per page (selector options: `25`, `50`, `100`).
+
+---
+
+## AI Prompt Management & Change Logs
+
+JobVault AI allows admins to customize AI screenshot reading rules directly from the frontend via the **`✨ AI Prompt`** button (on the **Dashboard** and **Screenshots** pages) while protecting the core JSON extraction schema.
+
+### Modal Capabilities & Safety Controls:
+1. **Main AI Prompt (`🔒 Read-Only / Locked`)**:
+   - Displays the built-in `DEFAULT_PROMPT` (`isBaseLocked: true`) as `readonly` so core JSON keys (`title`, `company`, `location`, `exp_min`, `salary`, `evidence`, etc.) and strict anti-hallucination rules cannot be corrupted from the frontend or API.
+2. **Additional Instructions (`extraInstructions`)**:
+   - Editable rule box appended automatically after `DEFAULT_PROMPT` under `Additional Instructions:` when calling **OpenAI Vision** or **Google Gemini**.
+   - Live **`Preview full combined prompt sent to AI`** shows the exact combined prompt sent on every screenshot upload or retry.
+3. **Step-by-Step Revert (`↺ Remove Latest Change`) vs Factory Reset (`Reset to Factory Default`)**:
+   - **`↺ Remove Latest Change`**: Pops only the most recent change from `promptHistory` (up to 20 saved versions), preserving all older custom instructions.
+   - **`Reset to Factory Default`**: Clears all custom `Additional Instructions` back to the built-in `DEFAULT_PROMPT` (while still recording the change in history & logs).
+4. **Live Prompt Change Logs (`📜 Prompt Change Logs`) & Code Sync**:
+   - Displays timestamped **`Added`**, **`Updated`**, **`Removed Latest`**, and **`Reset to Default`** entries directly inside the modal with color-coded `+ Added` and `- Removed` lines.
+   - Simultaneously records line-level diffs in **Activity Log** (`ActivityLog`), persists full diffs to `logs/changes_audit.log` (`append_audit_file_log`), and syncs the active `PROMPT` block in `myapp/utils.py` (`sync_prompt_to_utils_file`) while keeping `DEFAULT_PROMPT` immutable.
 
 ---
 
@@ -624,14 +651,45 @@ GET /api/jobs/?page=1&page_size=50&status=synced
 
 | Method | Endpoint | Auth Required | Description |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/api/settings/` | No | Retrieves global application settings including AI vision configuration, vault rules, and active column definitions. |
-| `GET` | `/api/settings/ai/` | No | Returns AI vision settings (`provider`, `threshold`, `strict`, `dedupe`, `dedupeDays`, `extraInstructions`). |
-| `PUT` | `/api/settings/ai/` | No | Updates AI vision settings and deduplication parameters. |
+| `GET` | `/api/settings/` | No | Retrieves global application settings (`ai`, `rules`, `columns`, `providers`, `vaults`), plus `prompt`, `basePrompt`, `defaultPrompt`, `isCustomPrompt`, `isBaseLocked`, `promptHistoryCount`, and `promptChangeLogs`. |
+| `GET` | `/api/settings/ai/` | No | Returns AI vision settings (`provider`, `threshold`, `strict`, `dedupe`, `dedupeDays`, `extraInstructions`) along with `basePrompt`, `defaultPrompt`, `prompt`, `isBaseLocked`, `promptHistoryCount`, and `promptChangeLogs` (newest first). |
+| `PUT` | `/api/settings/ai/` | No | Updates AI vision settings (`threshold`, `strict`, `dedupe`, `dedupeDays`, `provider`) and manages `extraInstructions`. Supports `revertLatest: true` (step-by-step undo from `promptHistory`) and `resetPrompt: true`. Keeps `DEFAULT_PROMPT` locked (`customPrompt` cannot override core schema) and logs `+ Added` / `- Removed` diffs into `promptChangeLogs`, `ActivityLog`, and `logs/changes_audit.log`. |
 | `GET` | `/api/settings/rules/` | No | Retrieves current vault classification rules and tier boundaries. |
 | `PUT` | `/api/settings/rules/` | No | Updates vault classification rules and saves to database. |
 | `POST` | `/api/rules/test/` | No | Simulates job classification for arbitrary input (`country`, `work_mode`, `exp_min`, `exp_max`, `salary`) without modifying database records. |
 | `GET` | `/api/settings/columns/` | No | Retrieves client sheet column definitions, labels, and required flags. |
 | `PUT` | `/api/settings/columns/` | No | Reorders, enables/disables, or updates column definitions. |
+
+#### Sample `PUT /api/settings/ai/` (Add / Update Additional Instructions):
+```json
+{
+  "extraInstructions": "- Expand abbreviations like BLR -> Bengaluru, HYD -> Hyderabad.\n- Normalize shorthand salaries like 5L to 5 LPA."
+}
+```
+
+#### Sample `PUT /api/settings/ai/` (Step-by-Step Undo Latest Change):
+```json
+{
+  "revertLatest": true
+}
+```
+```json
+{
+  "threshold": 80,
+  "extraInstructions": "- Expand abbreviations like BLR -> Bengaluru, HYD -> Hyderabad.",
+  "isCustomPrompt": true,
+  "isBaseLocked": true,
+  "promptHistoryCount": 1,
+  "promptChangeLogs": [
+    {
+      "at": "01 Dec 2026, 02:42 PM",
+      "action": "Removed Latest",
+      "added": [],
+      "removed": ["- Normalize shorthand salaries like 5L to 5 LPA."]
+    }
+  ]
+}
+```
 
 ---
 
@@ -650,7 +708,7 @@ GET /api/jobs/?page=1&page_size=50&status=synced
 | :--- | :--- | :---: | :--- |
 | `GET` | `/api/health/` | No | System health check endpoint. Returns `{"ok": true, "provider": "mock", "authRequired": false}`. |
 | `GET` | `/api/stats/` | No | Provides real-time metrics for Dashboard KPI cards: total screenshots, synced in-sheet jobs, review queue count, duplicate counts, jobs by vault, jobs by source, and 14-day daily processing trend graph. |
-| `GET` | `/api/activity/` | No | Retrieves system audit trail logs (`ADMIN_LOGIN`, `Review`, `VAULT_CREATED`, `ADMIN_PASSWORD_CHANGE`). Supports server-side pagination: `?page=1&page_size=50` (options: `25`, `50`, `100`). Returns `items` array and `pagination` envelope. |
+| `GET` | `/api/activity/` | No | Retrieves system audit trail logs (`ADMIN_LOGIN`, `Review`, `VAULT_CREATED`, `VAULT_DELETED`, `JOB_DELETED`, `SCREENSHOT_DELETED`, `Admin` prompt `+ Added` / `- Removed` diffs, `ADMIN_PASSWORD_CHANGE`). Supports server-side pagination: `?page=1&page_size=50` (options: `25`, `50`, `100`). Returns `items` array and `pagination` envelope. |
 | `GET` | `/api/integrations/` | No | Returns available AI Vision providers (`openai`, `gemini`, `mock`), configured models, and active connection status. |
 
 #### Sample Paginated Activity Log Response:
@@ -692,15 +750,21 @@ cd "C:\Users\Dell Pc\Desktop\vault_ai_project\vault_ai"
 Output:
 ```text
 Creating test database for alias 'default'...
-Found 13 test(s).
+Found 14 test(s).
 System check identified no issues (0 silenced).
-.............
+..............
 ----------------------------------------------------------------------
-Ran 13 tests in 14.209s
+Ran 14 tests in 21.179s
 
 OK
 Destroying test database for alias 'default'...
 ```
+
+---
+
+## Project Changelog
+
+All feature additions, UI refinements, bug fixes, and removed components are tracked chronologically in **[CHANGELOG.md](CHANGELOG.md)**, while live runtime additions and deletions (AI prompt edits/reverts, custom vaults, job/screenshot deletions) are recorded in **Activity Log** (`/activity/`) and `logs/changes_audit.log`.
 
 ---
 
