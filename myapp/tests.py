@@ -257,14 +257,14 @@ class JobVaultAPITests(APITestCase):
         self.assertFalse(loc_saved["enabled"])
         self.assertTrue(loc_saved["required"])
 
-        # CSV should reflect order, renamed labels, and excluded columns
+        # CSV should keep S. No. first and reflect order, renamed labels, and excluded columns
         res_csv = self.client.get("/api/export.csv")
         self.assertEqual(res_csv.status_code, status.HTTP_200_OK)
         csv_lines = res_csv.content.decode("utf-8").splitlines()
-        self.assertEqual(csv_lines[0], "Employer,Position,Mode")
-        self.assertEqual(csv_lines[1], "RazorOps,Staff Engineer,Hybrid")
+        self.assertEqual(csv_lines[0], "S. No.,Employer,Position,Mode")
+        self.assertEqual(csv_lines[1], "1,RazorOps,Staff Engineer,Hybrid")
 
-        # Excel should also reflect exact order, renamed labels, and excluded columns
+        # Excel should also keep S. No. first and reflect exact order, renamed labels, and excluded columns
         import io
         import openpyxl
         res_xlsx = self.client.get("/api/export.xlsx")
@@ -273,8 +273,8 @@ class JobVaultAPITests(APITestCase):
         ws = wb["All Jobs"]
         headers = [cell.value for cell in ws[1]]
         row1 = [cell.value for cell in ws[2]]
-        self.assertEqual(headers, ["Employer", "Position", "Mode"])
-        self.assertEqual(row1, ["RazorOps", "Staff Engineer", "Hybrid"])
+        self.assertEqual(headers, ["S. No.", "Employer", "Position", "Mode"])
+        self.assertEqual(row1, [1, "RazorOps", "Staff Engineer", "Hybrid"])
 
         # Required fields check still includes 'location' even though Include is False
         from myapp.utils import get_required_fields

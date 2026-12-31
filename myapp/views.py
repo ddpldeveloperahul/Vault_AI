@@ -1419,6 +1419,10 @@ def get_active_export_columns():
     active = [c for c in cols if isinstance(c, dict) and c.get("enabled", True) and c.get("key")]
     if not active:
         active = [c for c in DEFAULT_COLUMNS if c.get("enabled", True)]
+
+    has_s_no_cfg = any(isinstance(c, dict) and c.get("key") in ("s_no", "sno") for c in cols)
+    if not has_s_no_cfg:
+        active = [{"key": "s_no", "label": "S. No.", "required": False, "enabled": True}] + active
     return active
 
 

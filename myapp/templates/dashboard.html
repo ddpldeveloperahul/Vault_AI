@@ -3549,8 +3549,9 @@
       }
     }
     function copyExcel() {
-      const configured = (S.settings?.columns || []).filter(c => c && c.enabled !== false && c.key);
-      const activeCols = configured.length ? configured : [
+      const rawCols = S.settings?.columns || [];
+      const configured = rawCols.filter(c => c && c.enabled !== false && c.key);
+      const baseCols = configured.length ? configured : [
         { key: 'job_id', label: 'Job ID' },
         { key: 'title', label: 'Role' },
         { key: 'sector', label: 'Sector' },
@@ -3566,6 +3567,8 @@
         { key: 'source_app', label: 'Source' },
         { key: 'created_at', label: 'Date' }
       ];
+      const hasSNoCfg = rawCols.some(c => c && (c.key === 's_no' || c.key === 'sno'));
+      const activeCols = hasSNoCfg ? baseCols : [{ key: 's_no', label: 'S. No.' }, ...baseCols];
       const headers = activeCols.map(c => c.label || c.key);
       const rows = S.jobs.filter(j => S.jobFilter.status !== 'all' || j.status === 'synced');
       if (!rows.length) return toast('No jobs in the sheet to copy', true);
